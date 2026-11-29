@@ -24,7 +24,7 @@ from .tools import (
 # 1. Fetcher Agent — searches arXiv for one or more topics
 # ---------------------------------------------------------------------------
 fetcher_agent = Agent(
-    model="gemini-3.5-flash",
+    model="gemini-3.5-flash-lite",
     name="fetcher_agent",
     description=(
         "Searches arXiv for recent papers on one or more research topics. "
@@ -43,7 +43,7 @@ fetcher_agent = Agent(
 # 2. Analyzer Agent — writes structured Markdown notes for each paper
 # ---------------------------------------------------------------------------
 analyzer_agent = Agent(
-    model="gemini-3.5-flash",
+    model="gemini-3.5-flash-lite",
     name="analyzer_agent",
     description=(
         "Receives paper metadata and produces a rich, structured Markdown study note "
@@ -65,7 +65,7 @@ analyzer_agent = Agent(
 # 3. Critic Agent — evaluates and scores the Analyzer's notes
 # ---------------------------------------------------------------------------
 critic_agent = Agent(
-    model="gemini-3.5-flash",
+    model="gemini-3.5-flash-lite",
     name="critic_agent",
     description=(
         "Reviews the Analyzer's Markdown notes and provides a critical evaluation: "
@@ -87,7 +87,7 @@ critic_agent = Agent(
 # 4. Citation Agent — generates BibTeX and tracks deadlines
 # ---------------------------------------------------------------------------
 citation_agent = Agent(
-    model="gemini-3.5-flash",
+    model="gemini-3.5-flash-lite",
     name="citation_agent",
     description=(
         "Generates a valid BibTeX entry for each paper, calls `save_paper_note_and_citation` "

@@ -43,13 +43,12 @@ APP_NAME = "research_app"
 USER_ID = "local_user"
 # Ordered by preference; app tries each in turn on 503/404/timeout
 FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
     "gemini-3.5-flash",
     "gemini-3.6-flash",
-    "gemini-3.8-flash",
-    "gemini-2.5-flash",
 ]
-MAX_RETRIES = 3          # retries per model on 503
-RETRY_BASE_DELAY = 2.0   # seconds (doubles each attempt)
+MAX_RETRIES = 1          # fail fast — 1 retry then next model
+RETRY_BASE_DELAY = 1.0   # 1 second wait
 
 # Map internal agent names → friendly display labels + colours
 AGENT_LABELS = {
@@ -114,7 +113,7 @@ def run_agent(prompt: str, placeholder, status_box) -> str:
                 return asyncio.run(
                     asyncio.wait_for(
                         _stream(model, st.session_state.session_id, prompt, placeholder, status_box),
-                        timeout=120.0,
+                        timeout=30.0,
                     )
                 )
             except Exception as e:

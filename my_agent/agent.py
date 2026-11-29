@@ -20,7 +20,7 @@ from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
 # Root Orchestrator Agent
 # ---------------------------------------------------------------------------
 root_agent = Agent(
-    model="gemini-3.5-flash",
+    model="gemini-3.5-flash-lite",
     name="research_orchestrator",
     description=(
         "An academic research orchestrator that coordinates four specialized "
