@@ -1,0 +1,136 @@
+import asyncio
+from pathlib import Path
+import streamlit as st
+from dotenv import load_dotenv
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.genai import types
+
+# Load your GEMINI_API_KEY from .env
+load_dotenv(Path(__file__).parent / "my_agent" / ".env")
+load_dotenv()
+
+# Import your existing ADK research agent
+from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
+
+st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
+
+APP_NAME = "research_app"
+USER_ID = "local_user"
+
+# Initialize ADK Runner and Session once per browser session
+if "session_service" not in st.session_state:
+    st.session_state.session_service = InMemorySessionService()
+    st.session_state.runner = Runner(
+        agent=root_agent,
+        app_name=APP_NAME,
+        session_service=st.session_state.session_service,
+    )
+    st.session_state.session_id = "streamlit_session_1"
+    asyncio.run(
+        st.session_state.session_service.create_session(
+            app_name=APP_NAME,
+            user_id=USER_ID,
+            session_id=st.session_state.session_id,
+        )
+    )
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+
+def run_agent(prompt: str) -> str:
+    """Sends a prompt to the ADK root_agent and returns the final text response."""
+    content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+    final_response = ""
+
+    for event in st.session_state.runner.run(
+        user_id=USER_ID,
+        session_id=st.session_state.session_id,
+        new_message=content,
+    ):
+        if event.is_final_response() and event.content and event.content.parts:
+            final_response = "".join(
+                part.text for part in event.content.parts if part.text
+            )
+    return final_response or "Done! Check your saved notes in the sidebar."
+
+
+# --- SIDEBAR: Saved Notes, BibTeX & Deadlines ---
+with st.sidebar:
+    st.header("📂 Saved Research Outputs")
+
+    if st.button("🔄 Refresh Files"):
+        st.rerun()
+
+    # 1. Markdown Study Notes
+    st.subheader("📝 Study Notes")
+    note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
+    if note_files:
+        selected_note = st.selectbox(
+            "Select a note to read:",
+            note_files,
+            format_func=lambda p: p.name,
+        )
+        if selected_note:
+            with st.expander("📖 Preview Note", expanded=True):
+                st.markdown(selected_note.read_text(encoding="utf-8"))
+            st.download_button(
+                label="⬇️ Download Note (.md)",
+                data=selected_note.read_text(encoding="utf-8"),
+                file_name=selected_note.name,
+                mime="text/markdown",
+            )
+    else:
+        st.caption("No notes saved yet. Ask the agent to research a topic!")
+
+    st.divider()
+
+    # 2. BibTeX Citations
+    st.subheader("📚 BibTeX Citations")
+    if BIB_FILE.exists() and BIB_FILE.stat().st_size > 0:
+        bib_text = BIB_FILE.read_text(encoding="utf-8")
+        st.download_button(
+            label="⬇️ Download references.bib",
+            data=bib_text,
+            file_name="references.bib",
+            mime="text/plain",
+        )
+        with st.expander("View BibTeX Entries"):
+            st.code(bib_text, language="bibtex")
+    else:
+        st.caption("No BibTeX entries yet.")
+
+    st.divider()
+
+    # 3. Deadlines
+    st.subheader("📅 Deadlines")
+    if DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0:
+        with st.expander("View Logged Deadlines", expanded=True):
+            st.markdown(DEADLINES_FILE.read_text(encoding="utf-8"))
+    else:
+        st.caption("No deadlines logged yet.")
+
+
+# --- MAIN AREA: Chat Interface ---
+st.title("🔬 Academic Research & Study Agent")
+st.caption("Powered by Google ADK & Gemini • Searches arXiv, writes Markdown notes, and tracks citations")
+
+# Display chat history
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+# Chat input box
+if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning and save their notes"):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Searching arXiv, analyzing papers, and saving notes..."):
+            reply = run_agent(prompt)
+            st.markdown(reply)
+
+    st.session_state.messages.append({"role": "assistant", "content": reply})
+    st.rerun()
