@@ -225,16 +225,23 @@ def run_agent(prompt: str, placeholder, status_box) -> str:
 
 
 # ── Session init ──────────────────────────────────────────────────────────────
-if "session_service" not in st.session_state:
-    st.session_state.session_service = InMemorySessionService()
-    st.session_state.session_id = "streamlit_session_1"
+def _new_adk_session() -> str:
+    """Create a fresh ADK session so old chat history doesn't consume tokens."""
+    sid = f"session_{int(time.time() * 1000)}"
     asyncio.run(
         st.session_state.session_service.create_session(
             app_name=APP_NAME,
             user_id=USER_ID,
-            session_id=st.session_state.session_id,
+            session_id=sid,
         )
     )
+    st.session_state.session_id = sid
+    return sid
+
+
+if "session_service" not in st.session_state:
+    st.session_state.session_service = InMemorySessionService()
+    _new_adk_session()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -258,6 +265,7 @@ with st.sidebar:
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
         _archive_current_chat()
         st.session_state.messages = []
+        _new_adk_session()
         st.rerun()
 
     st.divider()

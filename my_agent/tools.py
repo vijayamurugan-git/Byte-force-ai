@@ -22,17 +22,17 @@ _ARXIV_CACHE_TTL = 600.0
 # Fetcher tools
 # ---------------------------------------------------------------------------
 
-def search_arxiv_papers(topic: str, max_results: int = 3) -> list[dict]:
+def search_arxiv_papers(topic: str, max_results: int = 2) -> list[dict]:
     """Searches arXiv for the most recent research papers on a given topic.
 
     Args:
         topic: The research subject or keywords to search for.
-        max_results: Maximum number of papers to return (1–5).
+        max_results: Maximum number of papers to return (1–3).
 
     Returns:
         A list of dicts with title, authors, published, abstract, pdf_url, bib_key.
     """
-    capped = min(max_results, 5)
+    capped = min(max_results, 3)
     cache_key = (topic.strip().lower(), capped)
     now = time.time()
     if cache_key in _ARXIV_CACHE:
@@ -54,14 +54,18 @@ def search_arxiv_papers(topic: str, max_results: int = 3) -> list[dict]:
             result.authors[0].name.split()[-1].lower() if result.authors else "unknown"
         )
         bib_key = f"{first_author}{year}{paper_id.split('.')[0]}"
+        abstract = result.summary.strip().replace("\n", " ")
+        if len(abstract) > 600:
+            abstract = abstract[:600].rsplit(" ", 1)[0] + "…"
+
         papers.append(
             {
                 "id": paper_id,
                 "bib_key": bib_key,
                 "title": result.title.strip().replace("\n", " "),
-                "authors": [a.name for a in result.authors],
+                "authors": [a.name for a in result.authors[:5]],
                 "published": result.published.strftime("%Y-%m-%d"),
-                "abstract": result.summary.strip().replace("\n", " "),
+                "abstract": abstract,
                 "pdf_url": result.pdf_url,
             }
         )

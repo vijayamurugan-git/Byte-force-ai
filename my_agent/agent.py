@@ -12,6 +12,7 @@ built-in agent-to-agent delegation (sub_agents list).
 """
 
 from google.adk.agents import Agent
+from google.genai import types
 
 from .sub_agents import fetcher_agent, analyzer_agent, critic_agent, citation_agent
 from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
@@ -60,4 +61,5 @@ root_agent = Agent(
         "Always be clear about what you are doing."
     ),
     sub_agents=[fetcher_agent, analyzer_agent, critic_agent, citation_agent],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=800),
 )

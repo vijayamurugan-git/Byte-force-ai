@@ -12,6 +12,7 @@ Agent graph (ADK sub-agent delegation):
 """
 
 from google.adk.agents import Agent
+from google.genai import types
 
 from .tools import (
     search_arxiv_papers,
@@ -37,6 +38,7 @@ fetcher_agent = Agent(
         "returned by the tool — do NOT summarize or drop fields."
     ),
     tools=[search_arxiv_papers],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=600),
 )
 
 # ---------------------------------------------------------------------------
@@ -59,6 +61,7 @@ analyzer_agent = Agent(
         "Return ONLY the Markdown. Do NOT save any files yourself."
     ),
     tools=[],  # pure text reasoning — no tools needed
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=800),
 )
 
 # ---------------------------------------------------------------------------
@@ -81,6 +84,7 @@ critic_agent = Agent(
         "appended directly after the analyzer's notes. Be concise but insightful."
     ),
     tools=[],  # pure text reasoning
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=500),
 )
 
 # ---------------------------------------------------------------------------
@@ -105,4 +109,5 @@ citation_agent = Agent(
         "Also respond to `list_saved_notes` requests."
     ),
     tools=[save_paper_note_and_citation, log_academic_deadline, list_saved_notes],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=600),
 )
