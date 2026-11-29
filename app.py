@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import os
 from pathlib import Path
 import streamlit as st
@@ -20,10 +21,18 @@ st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.6-flash"]
 
 
-async def _run_agent_async(runner: Runner, session_id: str, prompt: str) -> str:
-    """Runs the ADK agent asynchronously and collects the final response text."""
+async def _run_single_model(model_name: str, session_id: str, prompt: str) -> str:
+    """Runs the ADK agent with a specific Gemini model."""
+    agent_for_model = copy.copy(root_agent)
+    agent_for_model.model = model_name
+    runner = Runner(
+        agent=agent_for_model,
+        app_name=APP_NAME,
+        session_service=st.session_state.session_service,
+    )
     content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
     final_response = ""
     async for event in runner.run_async(
@@ -39,24 +48,25 @@ async def _run_agent_async(runner: Runner, session_id: str, prompt: str) -> str:
 
 
 def run_agent(prompt: str) -> str:
-    """Executes the async ADK runner cleanly inside a fresh event loop."""
-    return asyncio.run(
-        _run_agent_async(
-            st.session_state.runner,
-            st.session_state.session_id,
-            prompt,
-        )
-    )
+    """Tries primary model first and falls back automatically on 503/429 errors."""
+    last_error = None
+    for model_name in FALLBACK_MODELS:
+        try:
+            return asyncio.run(
+                _run_single_model(model_name, st.session_state.session_id, prompt)
+            )
+        except Exception as e:
+            last_error = e
+            err_str = str(e)
+            if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                continue
+            raise
+    raise last_error
 
 
-# Initialize ADK Runner and Session once per browser session
+# Initialize Session once per browser session
 if "session_service" not in st.session_state:
     st.session_state.session_service = InMemorySessionService()
-    st.session_state.runner = Runner(
-        agent=root_agent,
-        app_name=APP_NAME,
-        session_service=st.session_state.session_service,
-    )
     st.session_state.session_id = "streamlit_session_1"
     asyncio.run(
         st.session_state.session_service.create_session(
