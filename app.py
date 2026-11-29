@@ -2,16 +2,23 @@
 Streamlit UI for the Multi-Agent Research Pipeline
 ====================================================
 Agents:
-  Orchestrator → fetcher_agent → analyzer_agent → critic_agent → citation_agent
+  Orchestrator → fetcher_agent → analyzer_agent → critic_agent
+               → citation_agent → summarizer_agent
 """
 
 import asyncio
 import copy
+import io
 import os
 import time
 from pathlib import Path
 
 import certifi
+import nest_asyncio
+
+# Allow asyncio.run() inside Streamlit's already-running event loop
+nest_asyncio.apply()
+
 # Ensure Python uses the bundled, up-to-date CA certificates
 os.environ["SSL_CERT_FILE"] = certifi.where()
 
@@ -31,6 +38,12 @@ except Exception:
     pass  # Running locally — API key loaded from .env above
 
 from my_agent.agent import root_agent
+from my_agent.tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE
+from config import (
+    APP_NAME, USER_ID, FALLBACK_MODELS,
+    MAX_RETRIES, RETRY_BASE_DELAY,
+    DEFAULT_COOLDOWN, DEFAULT_TIMEOUT,
+)
 
 # ── App config ────────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -44,7 +57,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Clean hero banner */
+    /* Hero banner */
     .hero-banner {
         background: linear-gradient(135deg, rgba(108, 99, 255, 0.18) 0%, rgba(0, 191, 165, 0.14) 100%);
         border: 1px solid rgba(108, 99, 255, 0.3);
@@ -77,21 +90,10 @@ st.markdown(
         border-left: 4px solid var(--accent, #6C63FF);
         font-size: 0.86rem;
     }
-    .agent-card strong {
-        display: block;
-        font-size: 0.88rem;
-    }
-    .agent-card span {
-        opacity: 0.75;
-        font-size: 0.78rem;
-    }
+    .agent-card strong { display: block; font-size: 0.88rem; }
+    .agent-card span   { opacity: 0.75; font-size: 0.78rem; }
     /* Metric badges */
-    .metric-row {
-        display: flex;
-        gap: 0.75rem;
-        margin-top: 0.9rem;
-        flex-wrap: wrap;
-    }
+    .metric-row  { display: flex; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap; }
     .metric-pill {
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.12);
@@ -101,38 +103,39 @@ st.markdown(
         font-weight: 500;
     }
     /* Quick prompt buttons */
-    div.stButton > button {
+    div.stButton > button          { border-radius: 10px; transition: all 0.15s ease-in-out; }
+    div.stButton > button:hover    { border-color: #6C63FF; transform: translateY(-1px); }
+    /* Note viewer */
+    .note-preview {
+        background: rgba(255,255,255,0.03);
+        border: 1px solid rgba(255,255,255,0.08);
         border-radius: 10px;
-        transition: all 0.15s ease-in-out;
-    }
-    div.stButton > button:hover {
-        border-color: #6C63FF;
-        transform: translateY(-1px);
+        padding: 0.6rem 0.8rem;
+        font-size: 0.82rem;
+        margin-bottom: 0.4rem;
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-APP_NAME = "research_app"
-USER_ID = "local_user"
-# Ordered by preference; app tries each in turn on 503/404/timeout
-FALLBACK_MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3.6-flash",
-]
-MAX_RETRIES = 1          # fail fast — 1 retry then next model
-RETRY_BASE_DELAY = 1.0   # 1 second wait
-
-# Map internal agent names → friendly display labels + colours
+# ── Agent label map ───────────────────────────────────────────────────────────
 AGENT_LABELS = {
-    "research_orchestrator": ("🧠 Orchestrator", "#6C63FF"),
-    "fetcher_agent":         ("🔍 Fetcher",       "#00BFA5"),
-    "analyzer_agent":        ("📝 Analyzer",      "#FF7043"),
-    "critic_agent":          ("⚖️ Critic",        "#FFA000"),
-    "citation_agent":        ("📚 Citation Mgr",  "#29B6F6"),
+    "research_orchestrator": ("🧠 Orchestrator",   "#6C63FF"),
+    "fetcher_agent":          ("🔍 Fetcher",        "#00BFA5"),
+    "analyzer_agent":         ("📝 Analyzer",       "#FF7043"),
+    "critic_agent":           ("⚖️ Critic",         "#FFA000"),
+    "citation_agent":         ("📚 Citation Mgr",   "#29B6F6"),
+    "summarizer_agent":       ("🧵 Summarizer",     "#AB47BC"),
 }
+
+PIPELINE_ORDER = [
+    "fetcher_agent",
+    "analyzer_agent",
+    "critic_agent",
+    "citation_agent",
+    "summarizer_agent",
+]
 
 
 # ── Runner cache (one per model) ──────────────────────────────────────────────
@@ -150,45 +153,78 @@ def get_runner(model_name: str) -> Runner:
 
 
 # ── Streaming runner ──────────────────────────────────────────────────────────
-async def _stream(model_name: str, session_id: str, prompt: str, placeholder, status_box) -> str:
+async def _stream(
+    model_name: str,
+    session_id: str,
+    prompt: str,
+    placeholder,
+    pipeline_status,
+) -> str:
     runner = get_runner(model_name)
     content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
     accumulated = ""
+    seen_agents: list[str] = []
 
     async for event in runner.run_async(
         user_id=USER_ID,
         session_id=session_id,
         new_message=content,
     ):
-        # Show which agent is currently active
+        # Update pipeline status widget with current active agent
         author = getattr(event, "author", None)
         if author and author in AGENT_LABELS:
             label, color = AGENT_LABELS[author]
-            status_box.markdown(
-                f"<span style='color:{color};font-weight:bold'>{label} is working…</span>",
-                unsafe_allow_html=True,
-            )
+            if author not in seen_agents:
+                seen_agents.append(author)
+            # Build a step trail: ✅ done, 🔄 current, ⬜ pending
+            steps_md = ""
+            for step in PIPELINE_ORDER:
+                lbl, clr = AGENT_LABELS[step]
+                if step in seen_agents[:-1]:
+                    steps_md += f"✅ {lbl}  \n"
+                elif step == seen_agents[-1]:
+                    steps_md += f"<span style='color:{clr}'>🔄 **{lbl} is working…**</span>  \n"
+                else:
+                    steps_md += f"⬜ {lbl}  \n"
+            pipeline_status.markdown(steps_md, unsafe_allow_html=True)
 
         if event.content and event.content.parts:
             chunk = "".join(p.text for p in event.content.parts if p.text)
             if chunk:
-                accumulated = chunk if event.is_final_response() else accumulated + chunk
-                placeholder.markdown(accumulated + "▌")
+                if event.is_final_response():
+                    accumulated = chunk
+                else:
+                    accumulated += chunk
+                # Show streaming cursor only while not final
+                if not event.is_final_response():
+                    placeholder.markdown(accumulated + "▌")
 
+    # Clear streaming cursor and show final result
     placeholder.markdown(accumulated or "Done! Check your saved notes in the sidebar.")
-    status_box.empty()
+    pipeline_status.empty()
     return accumulated
 
 
-def run_agent(prompt: str, placeholder, status_box) -> str:
+def run_agent(
+    prompt: str,
+    placeholder,
+    pipeline_status,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> str:
     last_err = None
     for model in FALLBACK_MODELS:
         for attempt in range(MAX_RETRIES):
             try:
                 return asyncio.run(
                     asyncio.wait_for(
-                        _stream(model, st.session_state.session_id, prompt, placeholder, status_box),
-                        timeout=30.0,
+                        _stream(
+                            model,
+                            st.session_state.session_id,
+                            prompt,
+                            placeholder,
+                            pipeline_status,
+                        ),
+                        timeout=timeout,
                     )
                 )
             except Exception as e:
@@ -199,12 +235,10 @@ def run_agent(prompt: str, placeholder, status_box) -> str:
                 is_404 = "404" in err_str or "NOT_FOUND" in err_str
 
                 if is_404:
-                    # Model gone — skip remaining retries for this model
                     placeholder.caption(f"⚠️ `{model}` not available, trying next model…")
                     break
 
                 if is_429:
-                    # Rate limit hit on this model — rotate immediately to next model
                     placeholder.caption(f"⏳ `{model}` rate-limited (429), switching model…")
                     break
 
@@ -217,11 +251,13 @@ def run_agent(prompt: str, placeholder, status_box) -> str:
                     time.sleep(delay)
                     continue
 
-                # Any other error or last retry — try next model
                 placeholder.caption(f"⚠️ `{model}` failed, trying next model…")
                 break
 
-    raise last_err
+    # Guard: last_err could theoretically be None if all models silently skipped
+    if last_err is not None:
+        raise last_err
+    raise RuntimeError("All fallback models failed with no recorded error.")
 
 
 # ── Session init ──────────────────────────────────────────────────────────────
@@ -260,8 +296,27 @@ def _archive_current_chat():
         st.session_state.chat_history = st.session_state.chat_history[:10]
 
 
-# ── Sidebar (ChatGPT / Gemini style) ──────────────────────────────────────────
+def _extract_uploaded_pdf_text(uploaded_file) -> str:
+    """Extract text from a user-uploaded PDF file using pypdf."""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(uploaded_file.read()))
+        text_parts = []
+        total = 0
+        for page in reader.pages:
+            page_text = page.extract_text() or ""
+            text_parts.append(page_text)
+            total += len(page_text)
+            if total >= 5000:
+                break
+        return "\n".join(text_parts)[:5000].strip()
+    except Exception as exc:
+        return f"[PDF extraction failed: {exc}]"
+
+
+# ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
+    # ── New Chat
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
         _archive_current_chat()
         st.session_state.messages = []
@@ -270,12 +325,29 @@ with st.sidebar:
 
     st.divider()
 
+    # ── Response mode
     response_mode = st.selectbox(
         "🎛️ Response Mode",
-        ["Balanced", "Deep Research (arXiv)", "Fast & Concise"],
+        ["Balanced", "Deep Research (arXiv + PDF)", "Fast & Concise"],
         index=0,
+        help=(
+            "Balanced: standard pipeline. "
+            "Deep Research: also extracts full PDF text for richer analysis. "
+            "Fast & Concise: short bullet-point answers."
+        ),
     )
 
+    # ── Model selector
+    selected_model_override = st.selectbox(
+        "🤖 Preferred Model",
+        ["Auto (fallback chain)", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"],
+        index=0,
+        help="Pick a specific model or let the app auto-fallback on errors.",
+    )
+
+    st.divider()
+
+    # ── Recent Chats
     if st.session_state.chat_history:
         st.caption("💬 Recent Chats")
         for idx, chat in enumerate(st.session_state.chat_history):
@@ -285,6 +357,28 @@ with st.sidebar:
                 st.session_state.chat_history.pop(idx)
                 st.rerun()
 
+    # ── Saved Notes viewer
+    saved_notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
+    if saved_notes:
+        st.divider()
+        st.caption(f"📂 Saved Notes ({len(saved_notes)})")
+        with st.expander("Browse notes", expanded=False):
+            for note_path in saved_notes[:20]:
+                col_name, col_btn = st.columns([3, 1])
+                with col_name:
+                    st.caption(note_path.stem[:40])
+                with col_btn:
+                    if st.button("👁️", key=f"view_{note_path.name}", help="Preview"):
+                        st.session_state["preview_note"] = note_path.name
+            if "preview_note" in st.session_state:
+                pname = st.session_state["preview_note"]
+                ppath = NOTES_DIR / pname
+                if ppath.exists():
+                    st.markdown("---")
+                    st.markdown(f"**{pname}**")
+                    st.markdown(ppath.read_text(encoding="utf-8"))
+
+    # ── Export chat
     if st.session_state.messages:
         export_md = "\n\n---\n\n".join(
             f"**{'You' if m['role'] == 'user' else 'Assistant'}:**\n\n{m['content']}"
@@ -299,6 +393,8 @@ with st.sidebar:
         )
 
     st.divider()
+
+    # ── Settings
     with st.expander("⚙️ Settings", expanded=False):
         user_api_key = st.text_input(
             "Gemini API Key",
@@ -309,10 +405,27 @@ with st.sidebar:
         if user_api_key:
             if st.session_state.get("_custom_api_key") != user_api_key:
                 st.session_state["_custom_api_key"] = user_api_key
-                os.environ["GOOGLE_API_KEY"] = user_api_key
-                os.environ["GEMINI_API_KEY"] = user_api_key
+                os.environ["GOOGLE_API_KEY"]  = user_api_key
+                os.environ["GEMINI_API_KEY"]  = user_api_key
                 st.session_state.pop("runners", None)
             st.caption("✅ Custom key active")
+
+        agent_timeout = st.slider(
+            "⏱️ Request timeout (s)",
+            min_value=20,
+            max_value=180,
+            value=int(DEFAULT_TIMEOUT),
+            step=10,
+            help="Max seconds to wait for the full pipeline to complete.",
+        )
+        cooldown_secs = st.slider(
+            "⏳ Rate-limit cooldown (s)",
+            min_value=0,
+            max_value=30,
+            value=int(DEFAULT_COOLDOWN),
+            step=1,
+            help="Minimum gap between consecutive API requests.",
+        )
 
 
 # ── Main Chat Interface ───────────────────────────────────────────────────────
@@ -321,82 +434,137 @@ st.markdown(
     <div class="hero-banner">
         <div class="hero-title">🔬 Multi-Agent Research Studio</div>
         <p class="hero-sub">
-            Ask anything or search arXiv with specialized AI agents
+            Ask anything or search arXiv with a 5-agent AI pipeline
+            (Fetcher · Analyzer · Critic · Citation · Summarizer)
         </p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# Clickable quick-start prompts when chat is empty
+# ── PDF Upload ────────────────────────────────────────────────────────────────
+uploaded_pdf = st.file_uploader(
+    "📎 Upload a paper PDF to analyze (optional)",
+    type=["pdf"],
+    help="The pipeline will analyze your uploaded paper instead of searching arXiv.",
+)
+uploaded_pdf_text = None
+if uploaded_pdf is not None:
+    with st.spinner("Extracting text from PDF…"):
+        uploaded_pdf_text = _extract_uploaded_pdf_text(uploaded_pdf)
+    if uploaded_pdf_text and not uploaded_pdf_text.startswith("[PDF"):
+        st.success(f"✅ Extracted {len(uploaded_pdf_text):,} characters from **{uploaded_pdf.name}**")
+    else:
+        st.error(uploaded_pdf_text)
+        uploaded_pdf_text = None
+
+# ── Quick-start prompts (shown only when chat is empty) ───────────────────────
 selected_quick_prompt = None
 if not st.session_state.messages:
     st.caption("✨ **Quick Start — click a prompt or type your own below:**")
-    q1, q2 = st.columns(2)
+    q1, q2, q3 = st.columns(3)
     with q1:
-        if st.button("🔍 Find 2 recent papers on multi-agent reasoning", use_container_width=True):
+        if st.button("🔍 Multi-agent reasoning papers", use_container_width=True):
             selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
-        if st.button("⚡ Research transformer efficiency & score each", use_container_width=True):
+        if st.button("⚡ Transformer efficiency techniques", use_container_width=True):
             selected_quick_prompt = "Research transformer efficiency techniques and score each paper"
     with q2:
-        if st.button("🎥 Find 2 papers on diffusion video generation", use_container_width=True):
+        if st.button("🎥 Diffusion video generation", use_container_width=True):
             selected_quick_prompt = "Find 2 recent papers on diffusion models for video generation"
+        if st.button("🧬 Protein structure prediction", use_container_width=True):
+            selected_quick_prompt = "Find 2 papers on protein structure prediction methods"
+    with q3:
         if st.button("💡 Explain Lenz's law simply", use_container_width=True):
             selected_quick_prompt = "Explain Lenz's law simply with an example"
+        if st.button("📋 List my saved notes", use_container_width=True):
+            selected_quick_prompt = "List my saved notes"
 
-# Chat history
+# ── Chat history ──────────────────────────────────────────────────────────────
 for msg in st.session_state.messages:
     avatar = "🧑‍🔬" if msg["role"] == "user" else "🤖"
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-# Chat input (supports both typed input and quick-start buttons)
-COOLDOWN_SECONDS = 5.0
-typed_prompt = st.chat_input("Ask a question or request arXiv research (e.g., Find 2 papers on RAG)...")
+# ── Chat input ────────────────────────────────────────────────────────────────
+typed_prompt = st.chat_input(
+    "Ask a question or request arXiv research (e.g., Find 2 papers on RAG)…"
+)
 prompt = selected_quick_prompt or typed_prompt
-if prompt:
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user", avatar="🧑‍🔬"):
-        st.markdown(prompt)
 
+if prompt:
+    # If a PDF was uploaded, prepend its text to the prompt
+    if uploaded_pdf_text:
+        agent_input_prefix = f"[Uploaded paper text]:\n{uploaded_pdf_text}\n\n"
+        display_prompt = f"📎 *(Uploaded: {uploaded_pdf.name})*\n\n{prompt}"
+    else:
+        agent_input_prefix = ""
+        display_prompt = prompt
+
+    st.session_state.messages.append({"role": "user", "content": display_prompt})
+    with st.chat_message("user", avatar="🧑‍🔬"):
+        st.markdown(display_prompt)
+
+    # Build cache key and mode prefix
     cache = st.session_state.setdefault("response_cache", {})
     cache_key = f"{response_mode}:{prompt.strip().lower()}"
 
     mode_prefix = {
-        "Fast & Concise": "[Respond concisely in 3-5 bullet points or a short paragraph] ",
-        "Deep Research (arXiv)": "[Use the research pipeline: search arXiv, analyze, and critique] ",
+        "Fast & Concise":           "[Respond concisely in 3-5 bullet points or a short paragraph] ",
+        "Deep Research (arXiv + PDF)": "[Use the full research pipeline: search arXiv, extract PDF full text, analyze, critique, and summarize] ",
     }.get(response_mode, "")
-    agent_prompt = f"{mode_prefix}{prompt}"
+
+    agent_prompt = f"{agent_input_prefix}{mode_prefix}{prompt}"
+
+    # Apply user model override
+    effective_fallback = FALLBACK_MODELS
+    if selected_model_override != "Auto (fallback chain)":
+        effective_fallback = [selected_model_override] + [
+            m for m in FALLBACK_MODELS if m != selected_model_override
+        ]
 
     with st.chat_message("assistant", avatar="🤖"):
-        status_box = st.empty()
-        reply_placeholder = st.empty()
-
         if cache_key in cache:
+            # Serve from session cache
             reply = cache[cache_key]
-            reply_placeholder.markdown(reply)
-            status_box.caption("⚡ Served from session cache (0 API calls)")
+            st.markdown(reply)
+            st.caption("⚡ Served from session cache (0 API calls)")
         else:
+            # Rate-limit cooldown
             last_req = st.session_state.get("_last_request_time", 0.0)
             elapsed = time.time() - last_req
-            if elapsed < COOLDOWN_SECONDS:
-                wait_for = COOLDOWN_SECONDS - elapsed
-                reply_placeholder.caption(f"⏳ Rate-limit cooldown: waiting {wait_for:.1f}s…")
+            if elapsed < cooldown_secs:
+                wait_for = cooldown_secs - elapsed
+                st.caption(f"⏳ Rate-limit cooldown: waiting {wait_for:.1f}s…")
                 time.sleep(wait_for)
 
-            reply_placeholder.caption("🧠 Orchestrator is planning the pipeline…")
+            # Pipeline status tracker + reply placeholder
+            pipeline_status = st.empty()
+            pipeline_status.caption("🧠 Orchestrator is planning the pipeline…")
+            reply_placeholder = st.empty()
+
             try:
-                reply = run_agent(agent_prompt, reply_placeholder, status_box)
+                reply = run_agent(
+                    agent_prompt,
+                    reply_placeholder,
+                    pipeline_status,
+                    timeout=float(agent_timeout),
+                )
                 st.session_state["_last_request_time"] = time.time()
                 if reply:
                     cache[cache_key] = reply
             except Exception as e:
                 err_text = str(e)
+                pipeline_status.empty()
                 if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
                     reply = (
                         "⚠️ **Rate limit reached (429):** All fallback models are currently "
                         "rate-limited. Please wait a minute or enter your own Gemini API key "
-                        "in the sidebar."
+                        "in the sidebar → ⚙️ Settings."
+                    )
+                elif "TimeoutError" in err_text or "wait_for" in err_text:
+                    reply = (
+                        f"⏱️ **Timeout:** The pipeline took longer than {agent_timeout}s. "
+                        "Try increasing the timeout in ⚙️ Settings or use Fast & Concise mode."
                     )
                 else:
                     reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"

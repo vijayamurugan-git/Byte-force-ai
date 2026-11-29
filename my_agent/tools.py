@@ -1,21 +1,24 @@
 """Shared tool functions used by all sub-agents."""
 
 import datetime
+import io
+import json
 import re
 import time
+import urllib.request
 from pathlib import Path
 
 import arxiv
 
-BASE_DIR = Path(__file__).resolve().parent.parent / "research_outputs"
-NOTES_DIR = BASE_DIR / "notes"
-NOTES_DIR.mkdir(parents=True, exist_ok=True)
-BIB_FILE = BASE_DIR / "references.bib"
-DEADLINES_FILE = BASE_DIR / "deadlines.md"
+from config import (
+    BASE_DIR, NOTES_DIR, BIB_FILE, DEADLINES_FILE, ARXIV_CACHE_TTL
+)
 
-# Simple in-memory TTL cache for arXiv searches (10 minutes)
+# Ensure output directories exist
+NOTES_DIR.mkdir(parents=True, exist_ok=True)
+
+# Simple in-memory TTL cache for arXiv searches (1 hour)
 _ARXIV_CACHE: dict[tuple[str, int], tuple[float, list[dict]]] = {}
-_ARXIV_CACHE_TTL = 600.0
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +40,7 @@ def search_arxiv_papers(topic: str, max_results: int = 2) -> list[dict]:
     now = time.time()
     if cache_key in _ARXIV_CACHE:
         ts, cached_papers = _ARXIV_CACHE[cache_key]
-        if now - ts < _ARXIV_CACHE_TTL:
+        if now - ts < ARXIV_CACHE_TTL:
             return cached_papers
 
     search = arxiv.Search(
@@ -73,6 +76,42 @@ def search_arxiv_papers(topic: str, max_results: int = 2) -> list[dict]:
     return papers
 
 
+def extract_pdf_text(pdf_url: str, max_chars: int = 4000) -> str:
+    """Downloads a PDF from arXiv and extracts its text using pypdf.
+
+    Args:
+        pdf_url: Direct URL to the paper's PDF.
+        max_chars: Maximum number of characters to return.
+
+    Returns:
+        Extracted text string, or an error message if extraction fails.
+    """
+    try:
+        from pypdf import PdfReader
+
+        req = urllib.request.Request(
+            pdf_url,
+            headers={"User-Agent": "ResearchBot/1.0 (academic use)"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as response:
+            pdf_bytes = response.read()
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        text_parts = []
+        total = 0
+        for page in reader.pages:
+            page_text = page.extract_text() or ""
+            text_parts.append(page_text)
+            total += len(page_text)
+            if total >= max_chars:
+                break
+
+        full_text = "\n".join(text_parts)
+        return full_text[:max_chars].strip()
+    except Exception as exc:
+        return f"[PDF extraction failed: {exc}]"
+
+
 # ---------------------------------------------------------------------------
 # Citation / Note tools
 # ---------------------------------------------------------------------------
@@ -88,6 +127,8 @@ def save_paper_note_and_citation(
 ) -> str:
     """Saves a structured Markdown study note and appends its BibTeX citation.
 
+    Skips saving if the bib_key already exists in references.bib (duplicate guard).
+
     Args:
         title: Full title of the paper.
         authors: Comma-separated list of authors.
@@ -98,8 +139,17 @@ def save_paper_note_and_citation(
         bibtex_entry: Formatted BibTeX citation block from the Citation agent.
 
     Returns:
-        Confirmation message with the saved file paths.
+        Confirmation message with the saved file paths, or a duplicate notice.
     """
+    # Duplicate detection — skip if bib_key already in references.bib
+    if BIB_FILE.exists():
+        existing_bib = BIB_FILE.read_text(encoding="utf-8")
+        if bib_key in existing_bib:
+            return (
+                f"⚠️ Duplicate skipped: `{bib_key}` already exists in {BIB_FILE}. "
+                "No new file written."
+            )
+
     safe_title = re.sub(r"[^\w\-_\. ]", "_", title)[:50].strip()
     note_path = NOTES_DIR / f"{published_date}_{safe_title}.md"
     content = (
@@ -129,7 +179,9 @@ def log_academic_deadline(title: str, deadline_details: str) -> str:
         Confirmation message.
     """
     if not DEADLINES_FILE.exists():
-        DEADLINES_FILE.write_text("# 📅 Academic Deadlines & Action Items\n\n", encoding="utf-8")
+        DEADLINES_FILE.write_text(
+            "# 📅 Academic Deadlines & Action Items\n\n", encoding="utf-8"
+        )
 
     with open(DEADLINES_FILE, "a", encoding="utf-8") as f:
         f.write(
@@ -140,9 +192,41 @@ def log_academic_deadline(title: str, deadline_details: str) -> str:
 
 
 def list_saved_notes() -> list[str]:
-    """Returns a list of all saved Markdown note filenames.
+    """Returns a list of all saved Markdown note filenames (newest first).
 
     Returns:
         A list of filenames (not full paths) in the notes directory.
     """
     return [p.name for p in sorted(NOTES_DIR.glob("*.md"), reverse=True)]
+
+
+def delete_note(filename: str) -> str:
+    """Deletes a saved note file by filename.
+
+    Args:
+        filename: The exact filename (e.g., '2026-11-25_MyPaper.md') to delete.
+
+    Returns:
+        Confirmation or error message.
+    """
+    note_path = NOTES_DIR / filename
+    if not note_path.exists():
+        return f"❌ Note '{filename}' not found."
+    note_path.unlink()
+    return f"🗑️ Deleted note: {filename}"
+
+
+def export_notes_to_json() -> str:
+    """Exports all saved notes to a JSON file for downstream use (Zotero, Notion, etc.).
+
+    Returns:
+        Path to the exported JSON file, or an error message.
+    """
+    notes = []
+    for path in sorted(NOTES_DIR.glob("*.md"), reverse=True):
+        content = path.read_text(encoding="utf-8")
+        notes.append({"filename": path.name, "content": content})
+
+    export_path = BASE_DIR / "notes_export.json"
+    export_path.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    return f"✅ Exported {len(notes)} notes → {export_path}"
