@@ -21,8 +21,7 @@ st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
-FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash"]
-
+FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
 
 async def _run_single_model(model_name: str, session_id: str, prompt: str) -> str:
     """Runs the ADK agent with a specific Gemini model."""
