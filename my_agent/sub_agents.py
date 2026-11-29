@@ -24,13 +24,13 @@ from .tools import (
     delete_note,
     export_notes_to_json,
 )
-from config import (
-    FETCHER_MAX_TOKENS,
-    ANALYZER_MAX_TOKENS,
-    CRITIC_MAX_TOKENS,
-    CITATION_MAX_TOKENS,
-    SUMMARIZER_MAX_TOKENS,
-)
+
+# Token limits per agent
+FETCHER_MAX_TOKENS    = 1000
+ANALYZER_MAX_TOKENS   = 1500
+CRITIC_MAX_TOKENS     = 1000
+CITATION_MAX_TOKENS   = 1000
+SUMMARIZER_MAX_TOKENS = 1200
 
 # ---------------------------------------------------------------------------
 # 1. Fetcher Agent — searches arXiv + optionally extracts PDF full text

@@ -23,7 +23,8 @@ from .sub_agents import (
     summarizer_agent,
 )
 from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
-from config import ORCHESTRATOR_MAX_TOKENS
+
+ORCHESTRATOR_MAX_TOKENS = 1500
 
 # ---------------------------------------------------------------------------
 # Root Orchestrator Agent

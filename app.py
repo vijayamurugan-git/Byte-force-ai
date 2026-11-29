@@ -39,11 +39,19 @@ except Exception:
 
 from my_agent.agent import root_agent
 from my_agent.tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE
-from config import (
-    APP_NAME, USER_ID, FALLBACK_MODELS,
-    MAX_RETRIES, RETRY_BASE_DELAY,
-    DEFAULT_COOLDOWN, DEFAULT_TIMEOUT,
-)
+
+# ── App-level constants ───────────────────────────────────────────────────────
+APP_NAME        = "research_app"
+USER_ID         = "local_user"
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+]
+MAX_RETRIES      = 1
+RETRY_BASE_DELAY = 1.0
+DEFAULT_COOLDOWN = 5.0
+DEFAULT_TIMEOUT  = 60.0
 
 # ── App config ────────────────────────────────────────────────────────────────
 st.set_page_config(

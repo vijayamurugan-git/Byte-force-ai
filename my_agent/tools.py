@@ -10,14 +10,20 @@ from pathlib import Path
 
 import arxiv
 
-from config import (
-    BASE_DIR, NOTES_DIR, BIB_FILE, DEADLINES_FILE, ARXIV_CACHE_TTL
-)
+# ── Paths (resolved relative to this file so they work anywhere) ──────────────
+_MY_AGENT_DIR = Path(__file__).resolve().parent
+BASE_DIR       = _MY_AGENT_DIR.parent / "research_outputs"
+NOTES_DIR      = BASE_DIR / "notes"
+BIB_FILE       = BASE_DIR / "references.bib"
+DEADLINES_FILE = BASE_DIR / "deadlines.md"
 
-# Ensure output directories exist
+# Ensure output directories exist at import time
 NOTES_DIR.mkdir(parents=True, exist_ok=True)
 
-# Simple in-memory TTL cache for arXiv searches (1 hour)
+# ── Constants ──────────────────────────────────────────────────────────────────
+ARXIV_CACHE_TTL = 3600.0  # 1 hour
+
+# Simple in-memory TTL cache for arXiv searches
 _ARXIV_CACHE: dict[tuple[str, int], tuple[float, list[dict]]] = {}
 
 
@@ -141,7 +147,7 @@ def save_paper_note_and_citation(
     Returns:
         Confirmation message with the saved file paths, or a duplicate notice.
     """
-    # Duplicate detection — skip if bib_key already in references.bib
+    # Duplicate detection — skip if bib_key already exists in references.bib
     if BIB_FILE.exists():
         existing_bib = BIB_FILE.read_text(encoding="utf-8")
         if bib_key in existing_bib:
@@ -228,5 +234,7 @@ def export_notes_to_json() -> str:
         notes.append({"filename": path.name, "content": content})
 
     export_path = BASE_DIR / "notes_export.json"
-    export_path.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    export_path.write_text(
+        json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return f"✅ Exported {len(notes)} notes → {export_path}"
