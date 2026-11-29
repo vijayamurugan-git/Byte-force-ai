@@ -14,14 +14,14 @@ load_dotenv()
 if "GEMINI_API_KEY" in st.secrets:
     os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 
-# 2. Import your ADK research agent after environment variables are set
 from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
 st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
-FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.6-flash"]
+# Try fastest/highest-availability models first
+FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
 
 
 async def _run_single_model(model_name: str, session_id: str, prompt: str) -> str:
@@ -47,20 +47,22 @@ async def _run_single_model(model_name: str, session_id: str, prompt: str) -> st
     return final_response or "Done! Check your saved notes in the sidebar."
 
 
-def run_agent(prompt: str) -> str:
-    """Tries primary model first and falls back automatically on 503/429 errors."""
+def run_agent(prompt: str, status_box) -> str:
+    """Tries models in order and updates the UI status immediately."""
     last_error = None
     for model_name in FALLBACK_MODELS:
+        status_box.write(f"Trying `{model_name}`...")
         try:
             return asyncio.run(
-                _run_single_model(model_name, st.session_state.session_id, prompt)
+                asyncio.wait_for(
+                    _run_single_model(model_name, st.session_state.session_id, prompt),
+                    timeout=20.0,
+                )
             )
         except Exception as e:
             last_error = e
-            err_str = str(e)
-            if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                continue
-            raise
+            status_box.write(f"`{model_name}` unavailable ({type(e).__name__}), switching...")
+            continue
     raise last_error
 
 
@@ -87,7 +89,6 @@ with st.sidebar:
     if st.button("🔄 Refresh Files"):
         st.rerun()
 
-    # 1. Markdown Study Notes
     st.subheader("📝 Study Notes")
     note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
     if note_files:
@@ -110,7 +111,6 @@ with st.sidebar:
 
     st.divider()
 
-    # 2. BibTeX Citations
     st.subheader("📚 BibTeX Citations")
     if BIB_FILE.exists() and BIB_FILE.stat().st_size > 0:
         bib_text = BIB_FILE.read_text(encoding="utf-8")
@@ -127,7 +127,6 @@ with st.sidebar:
 
     st.divider()
 
-    # 3. Deadlines
     st.subheader("📅 Deadlines")
     if DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0:
         with st.expander("View Logged Deadlines", expanded=True):
@@ -140,24 +139,24 @@ with st.sidebar:
 st.title("🔬 Academic Research & Study Agent")
 st.caption("Powered by Google ADK & Gemini • Searches arXiv, writes Markdown notes, and tracks citations")
 
-# Display chat history
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# Chat input box
 if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning and save their notes"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.spinner("Searching arXiv, analyzing papers, and saving notes..."):
+        with st.status("Running research agent...", expanded=True) as status:
             try:
-                reply = run_agent(prompt)
+                reply = run_agent(prompt, status)
+                status.update(label="Complete!", state="complete", expanded=False)
             except Exception as e:
+                status.update(label="Error", state="error", expanded=True)
                 reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
-            st.markdown(reply)
+        st.markdown(reply)
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
     st.rerun()
