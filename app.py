@@ -1,34 +1,71 @@
+"""
+Streamlit UI for the Multi-Agent Research Pipeline
+====================================================
+Agents:
+  Orchestrator → fetcher_agent → analyzer_agent → critic_agent → citation_agent
+"""
+
 import asyncio
+import certifi
+# Ensure Python uses the bundled, up‑to‑date CA certificates
+os.environ["SSL_CERT_FILE"] = certifi.where()
+
 import copy
 import os
+import time
 from pathlib import Path
+
 import streamlit as st
 from dotenv import load_dotenv
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-# 1. Load GEMINI_API_KEY before importing my_agent
+# ── Load API key ──────────────────────────────────────────────────────────────
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
-if "GEMINI_API_KEY" in st.secrets:
-    os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
+try:
+    if "GEMINI_API_KEY" in st.secrets:
+        os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    pass  # Running locally — API key loaded from .env above
 
 from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
-st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
+# ── App config ────────────────────────────────────────────────────────────────
+st.set_page_config(
+    page_title="Multi-Agent Research Pipeline",
+    page_icon="🤖",
+    layout="wide",
+)
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
-# Put the fast, available model first to avoid 503 retry delays
-FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash-lite", "gemini-3.8-flash"]
+# Ordered by preference; app tries each in turn on 503/404/timeout
+FALLBACK_MODELS = [
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+]
+MAX_RETRIES = 3          # retries per model on 503
+RETRY_BASE_DELAY = 2.0   # seconds (doubles each attempt)
+
+# Map internal agent names → friendly display labels + colours
+AGENT_LABELS = {
+    "research_orchestrator": ("🧠 Orchestrator", "#6C63FF"),
+    "fetcher_agent":         ("🔍 Fetcher",       "#00BFA5"),
+    "analyzer_agent":        ("📝 Analyzer",      "#FF7043"),
+    "critic_agent":          ("⚖️ Critic",        "#FFA000"),
+    "citation_agent":        ("📚 Citation Mgr",  "#29B6F6"),
+}
 
 
+# ── Runner cache (one per model) ──────────────────────────────────────────────
 def get_runner(model_name: str) -> Runner:
-    """Caches one ADK Runner per model in session_state so it isn't rebuilt every turn."""
     runners = st.session_state.setdefault("runners", {})
     if model_name not in runners:
-        agent_copy = copy.copy(root_agent)
+        agent_copy = copy.deepcopy(root_agent)
         agent_copy.model = model_name
         runners[model_name] = Runner(
             agent=agent_copy,
@@ -38,8 +75,8 @@ def get_runner(model_name: str) -> Runner:
     return runners[model_name]
 
 
-async def _stream_single_model(model_name: str, session_id: str, prompt: str, placeholder) -> str:
-    """Streams chunks from ADK directly into a Streamlit placeholder for instant visual feedback."""
+# ── Streaming runner ──────────────────────────────────────────────────────────
+async def _stream(model_name: str, session_id: str, prompt: str, placeholder, status_box) -> str:
     runner = get_runner(model_name)
     content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
     accumulated = ""
@@ -49,41 +86,65 @@ async def _stream_single_model(model_name: str, session_id: str, prompt: str, pl
         session_id=session_id,
         new_message=content,
     ):
+        # Show which agent is currently active
+        author = getattr(event, "author", None)
+        if author and author in AGENT_LABELS:
+            label, color = AGENT_LABELS[author]
+            status_box.markdown(
+                f"<span style='color:{color};font-weight:bold'>{label} is working…</span>",
+                unsafe_allow_html=True,
+            )
+
         if event.content and event.content.parts:
-            chunk = "".join(part.text for part in event.content.parts if part.text)
+            chunk = "".join(p.text for p in event.content.parts if p.text)
             if chunk:
-                if event.is_final_response():
-                    accumulated = chunk
-                else:
-                    accumulated += chunk
+                accumulated = chunk if event.is_final_response() else accumulated + chunk
                 placeholder.markdown(accumulated + "▌")
 
-    final_text = accumulated or "Done! Check your saved notes in the sidebar."
-    placeholder.markdown(final_text)
-    return final_text
+    placeholder.markdown(accumulated or "Done! Check your saved notes in the sidebar.")
+    status_box.empty()
+    return accumulated
 
 
-def run_agent_fast(prompt: str, placeholder) -> str:
-    """Runs the cached runner with fast failover and live UI updates."""
-    last_error = None
-    for model_name in FALLBACK_MODELS:
-        try:
-            return asyncio.run(
-                asyncio.wait_for(
-                    _stream_single_model(
-                        model_name, st.session_state.session_id, prompt, placeholder
-                    ),
-                    timeout=35.0,
+def run_agent(prompt: str, placeholder, status_box) -> str:
+    last_err = None
+    for model in FALLBACK_MODELS:
+        for attempt in range(MAX_RETRIES):
+            try:
+                return asyncio.run(
+                    asyncio.wait_for(
+                        _stream(model, st.session_state.session_id, prompt, placeholder, status_box),
+                        timeout=120.0,
+                    )
                 )
-            )
-        except Exception as e:
-            last_error = e
-            placeholder.caption(f"Switching from `{model_name}`...")
-            continue
-    raise last_error
+            except Exception as e:
+                last_err = e
+                err_str = str(e)
+                is_503 = "503" in err_str or "UNAVAILABLE" in err_str
+                is_404 = "404" in err_str or "NOT_FOUND" in err_str
+
+                if is_404:
+                    # Model gone — skip remaining retries for this model
+                    placeholder.caption(f"⚠️ `{model}` not available, trying next model…")
+                    break
+
+                if is_503 and attempt < MAX_RETRIES - 1:
+                    delay = RETRY_BASE_DELAY * (2 ** attempt)
+                    placeholder.caption(
+                        f"⏳ `{model}` is busy (503). Retrying in {delay:.0f}s "
+                        f"(attempt {attempt + 2}/{MAX_RETRIES})…"
+                    )
+                    time.sleep(delay)
+                    continue
+
+                # Any other error or last retry — try next model
+                placeholder.caption(f"⚠️ `{model}` failed, trying next model…")
+                break
+
+    raise last_err
 
 
-# Initialize Session once per browser session
+# ── Session init ──────────────────────────────────────────────────────────────
 if "session_service" not in st.session_state:
     st.session_state.session_service = InMemorySessionService()
     st.session_state.session_id = "streamlit_session_1"
@@ -99,8 +160,37 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-# --- SIDEBAR: Saved Notes, BibTeX & Deadlines ---
+# ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
+    st.header("🤖 Agent Pipeline")
+
+    # Visual pipeline diagram
+    st.markdown(
+        """
+```
+User Prompt
+    │
+    ▼
+🧠 Orchestrator
+    │
+    ├──► 🔍 Fetcher Agent
+    │       └─ searches arXiv
+    │
+    ├──► 📝 Analyzer Agent
+    │       └─ writes Markdown notes
+    │
+    ├──► ⚖️ Critic Agent
+    │       └─ scores & critiques
+    │
+    └──► 📚 Citation Manager
+            ├─ saves .md notes
+            ├─ updates references.bib
+            └─ logs deadlines
+```
+        """
+    )
+
+    st.divider()
     st.header("📂 Saved Research Outputs")
 
     if st.button("🔄 Refresh Files"):
@@ -152,24 +242,41 @@ with st.sidebar:
         st.caption("No deadlines logged yet.")
 
 
-# --- MAIN AREA: Chat Interface ---
-st.title("🔬 Academic Research & Study Agent")
-st.caption("Powered by Google ADK & Gemini • Searches arXiv, writes Markdown notes, and tracks citations")
+# ── Main Chat Interface ───────────────────────────────────────────────────────
+st.title("🤖 Multi-Agent Research Pipeline")
+st.caption(
+    "Powered by Google ADK & Gemini • "
+    "Orchestrator → Fetcher → Analyzer → Critic → Citation Manager"
+)
 
+# Example prompts
+with st.expander("💡 Example prompts", expanded=False):
+    st.markdown(
+        """
+- `Find 3 recent papers on diffusion models for video generation`
+- `Search arXiv for LLM multi-agent reasoning AND retrieval-augmented generation`
+- `Research transformer efficiency techniques and score each paper`
+- `List my saved notes`
+        """
+    )
+
+# Chat history
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning and save their notes"):
+# Chat input
+if prompt := st.chat_input("e.g., Find 2 papers on multi-agent reasoning and critique them"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
+        status_box = st.empty()
         reply_placeholder = st.empty()
-        reply_placeholder.caption("Thinking...")
+        reply_placeholder.caption("🧠 Orchestrator is planning the pipeline…")
         try:
-            reply = run_agent_fast(prompt, reply_placeholder)
+            reply = run_agent(prompt, reply_placeholder, status_box)
         except Exception as e:
             reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
             reply_placeholder.markdown(reply)
