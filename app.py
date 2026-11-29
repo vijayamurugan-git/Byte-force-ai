@@ -34,9 +34,84 @@ from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
 # ── App config ────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Multi-Agent Research Pipeline",
-    page_icon="🤖",
+    page_title="Multi-Agent Research Studio",
+    page_icon="🔬",
     layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ── Custom CSS ────────────────────────────────────────────────────────────────
+st.markdown(
+    """
+    <style>
+    /* Clean hero banner */
+    .hero-banner {
+        background: linear-gradient(135deg, rgba(108, 99, 255, 0.18) 0%, rgba(0, 191, 165, 0.14) 100%);
+        border: 1px solid rgba(108, 99, 255, 0.3);
+        border-radius: 16px;
+        padding: 1.4rem 1.8rem;
+        margin-bottom: 1.2rem;
+    }
+    .hero-title {
+        font-size: 1.9rem;
+        font-weight: 700;
+        margin: 0 0 0.3rem 0;
+        background: linear-gradient(90deg, #8B85FF, #00E5C3);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+        font-size: 0.95rem;
+        opacity: 0.85;
+        margin: 0;
+    }
+    /* Pipeline pills */
+    .agent-card {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.55rem 0.75rem;
+        border-radius: 10px;
+        margin-bottom: 0.45rem;
+        background: rgba(255, 255, 255, 0.04);
+        border-left: 4px solid var(--accent, #6C63FF);
+        font-size: 0.86rem;
+    }
+    .agent-card strong {
+        display: block;
+        font-size: 0.88rem;
+    }
+    .agent-card span {
+        opacity: 0.75;
+        font-size: 0.78rem;
+    }
+    /* Metric badges */
+    .metric-row {
+        display: flex;
+        gap: 0.75rem;
+        margin-top: 0.9rem;
+        flex-wrap: wrap;
+    }
+    .metric-pill {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 0.28rem 0.85rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+    }
+    /* Quick prompt buttons */
+    div.stButton > button {
+        border-radius: 10px;
+        transition: all 0.15s ease-in-out;
+    }
+    div.stButton > button:hover {
+        border-color: #6C63FF;
+        transform: translateY(-1px);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 APP_NAME = "research_app"
@@ -185,36 +260,35 @@ with st.sidebar:
     st.divider()
     st.header("🤖 Agent Pipeline")
 
-    # Visual pipeline diagram
     st.markdown(
         """
-```
-User Prompt
-    │
-    ▼
-🧠 Orchestrator
-    │
-    ├──► 🔍 Fetcher Agent
-    │       └─ searches arXiv
-    │
-    ├──► 📝 Analyzer Agent
-    │       └─ writes Markdown notes
-    │
-    ├──► ⚖️ Critic Agent
-    │       └─ scores & critiques
-    │
-    └──► 📚 Citation Manager
-            ├─ saves .md notes
-            ├─ updates references.bib
-            └─ logs deadlines
-```
-        """
+        <div class="agent-card" style="--accent:#6C63FF;">
+            <div><strong>🧠 Orchestrator</strong><span>Plans & delegates tasks</span></div>
+        </div>
+        <div class="agent-card" style="--accent:#00BFA5;">
+            <div><strong>🔍 Fetcher Agent</strong><span>Searches arXiv papers</span></div>
+        </div>
+        <div class="agent-card" style="--accent:#FF7043;">
+            <div><strong>📝 Analyzer Agent</strong><span>Writes structured notes</span></div>
+        </div>
+        <div class="agent-card" style="--accent:#FFA000;">
+            <div><strong>⚖️ Critic Agent</strong><span>Scores novelty &amp; critiques</span></div>
+        </div>
+        <div class="agent-card" style="--accent:#29B6F6;">
+            <div><strong>📚 Citation Manager</strong><span>Saves .md, BibTeX &amp; deadlines</span></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
+
+    if st.button("🗑️ Clear Chat History", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
 
     st.divider()
     st.header("📂 Saved Research Outputs")
 
-    if st.button("🔄 Refresh Files"):
+    if st.button("🔄 Refresh Files", use_container_width=True):
         st.rerun()
 
     st.subheader("📝 Study Notes")
@@ -264,39 +338,70 @@ User Prompt
 
 
 # ── Main Chat Interface ───────────────────────────────────────────────────────
-st.title("🤖 Multi-Agent Research Pipeline")
-st.caption(
-    "Powered by Google ADK & Gemini • "
-    "Orchestrator → Fetcher → Analyzer → Critic → Citation Manager"
+bib_count = (
+    BIB_FILE.read_text(encoding="utf-8").count("@")
+    if BIB_FILE.exists()
+    else 0
+)
+deadline_count = (
+    DEADLINES_FILE.read_text(encoding="utf-8").count("### ")
+    if DEADLINES_FILE.exists()
+    else 0
 )
 
-# Example prompts
-with st.expander("💡 Example prompts", expanded=False):
-    st.markdown(
-        """
-- `Find 3 recent papers on diffusion models for video generation`
-- `Search arXiv for LLM multi-agent reasoning AND retrieval-augmented generation`
-- `Research transformer efficiency techniques and score each paper`
-- `List my saved notes`
-        """
-    )
+st.markdown(
+    f"""
+    <div class="hero-banner">
+        <div class="hero-title">🔬 Multi-Agent Research Studio</div>
+        <p class="hero-sub">
+            Powered by Google ADK &amp; Gemini &bull;
+            Orchestrator &rarr; Fetcher &rarr; Analyzer &rarr; Critic &rarr; Citation Manager
+        </p>
+        <div class="metric-row">
+            <div class="metric-pill">📝 {len(note_files)} Study Notes</div>
+            <div class="metric-pill">📚 {bib_count} BibTeX Citations</div>
+            <div class="metric-pill">📅 {deadline_count} Deadlines</div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# Clickable quick-start prompts when chat is empty
+selected_quick_prompt = None
+if not st.session_state.messages:
+    st.caption("✨ **Quick Start — click a prompt or type your own below:**")
+    q1, q2 = st.columns(2)
+    with q1:
+        if st.button("🔍 Find 2 recent papers on multi-agent reasoning", use_container_width=True):
+            selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
+        if st.button("⚡ Research transformer efficiency & score each", use_container_width=True):
+            selected_quick_prompt = "Research transformer efficiency techniques and score each paper"
+    with q2:
+        if st.button("🎥 Find 2 papers on diffusion video generation", use_container_width=True):
+            selected_quick_prompt = "Find 2 recent papers on diffusion models for video generation"
+        if st.button("📂 List my saved research notes", use_container_width=True):
+            selected_quick_prompt = "List my saved notes"
 
 # Chat history
 for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
+    avatar = "🧑‍🔬" if msg["role"] == "user" else "🤖"
+    with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-# Chat input
+# Chat input (supports both typed input and quick-start buttons)
 COOLDOWN_SECONDS = 5.0
-if prompt := st.chat_input("e.g., Find 2 papers on multi-agent reasoning and critique them"):
+typed_prompt = st.chat_input("Ask a question or request arXiv research (e.g., Find 2 papers on RAG)...")
+prompt = selected_quick_prompt or typed_prompt
+if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar="🧑‍🔬"):
         st.markdown(prompt)
 
     cache = st.session_state.setdefault("response_cache", {})
     cache_key = prompt.strip().lower()
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar="🤖"):
         status_box = st.empty()
         reply_placeholder = st.empty()
 
