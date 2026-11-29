@@ -14,14 +14,14 @@ load_dotenv()
 if "GEMINI_API_KEY" in st.secrets:
     os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 
+# 2. Import your ADK research agent after environment variables are set
 from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
 st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
-# Try fastest/highest-availability models first
-FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash"]
 
 
 async def _run_single_model(model_name: str, session_id: str, prompt: str) -> str:
@@ -48,17 +48,21 @@ async def _run_single_model(model_name: str, session_id: str, prompt: str) -> st
 
 
 def run_agent(prompt: str, status_box) -> str:
-    """Tries models in order and updates the UI status immediately."""
+    """Tries models in order with a 45s timeout and clear error reporting."""
     last_error = None
     for model_name in FALLBACK_MODELS:
-        status_box.write(f"Trying `{model_name}`...")
+        status_box.write(f"Querying `{model_name}`...")
         try:
             return asyncio.run(
                 asyncio.wait_for(
                     _run_single_model(model_name, st.session_state.session_id, prompt),
-                    timeout=20.0,
+                    timeout=45.0,
                 )
             )
+        except asyncio.TimeoutError:
+            last_error = TimeoutError(f"`{model_name}` took longer than 45s to respond.")
+            status_box.write(f"`{model_name}` timed out, switching...")
+            continue
         except Exception as e:
             last_error = e
             status_box.write(f"`{model_name}` unavailable ({type(e).__name__}), switching...")
@@ -89,6 +93,7 @@ with st.sidebar:
     if st.button("🔄 Refresh Files"):
         st.rerun()
 
+    # 1. Markdown Study Notes
     st.subheader("📝 Study Notes")
     note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
     if note_files:
@@ -111,6 +116,7 @@ with st.sidebar:
 
     st.divider()
 
+    # 2. BibTeX Citations
     st.subheader("📚 BibTeX Citations")
     if BIB_FILE.exists() and BIB_FILE.stat().st_size > 0:
         bib_text = BIB_FILE.read_text(encoding="utf-8")
@@ -127,6 +133,7 @@ with st.sidebar:
 
     st.divider()
 
+    # 3. Deadlines
     st.subheader("📅 Deadlines")
     if DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0:
         with st.expander("View Logged Deadlines", expanded=True):
@@ -139,10 +146,12 @@ with st.sidebar:
 st.title("🔬 Academic Research & Study Agent")
 st.caption("Powered by Google ADK & Gemini • Searches arXiv, writes Markdown notes, and tracks citations")
 
+# Display chat history
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
+# Chat input box
 if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning and save their notes"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
