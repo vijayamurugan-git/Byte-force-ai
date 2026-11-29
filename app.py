@@ -240,101 +240,73 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-# ── Sidebar ───────────────────────────────────────────────────────────────────
+# ── Sidebar (ChatGPT / Gemini style) ──────────────────────────────────────────
 with st.sidebar:
-    st.header("🔑 API Key (Optional)")
-    user_api_key = st.text_input(
-        "Use your own Gemini API key",
-        type="password",
-        placeholder="AIza...",
-        help="Optional: enter your own Google AI Studio key to avoid shared rate limits.",
-    )
-    if user_api_key:
-        if st.session_state.get("_custom_api_key") != user_api_key:
-            st.session_state["_custom_api_key"] = user_api_key
-            os.environ["GOOGLE_API_KEY"] = user_api_key
-            os.environ["GEMINI_API_KEY"] = user_api_key
-            st.session_state.pop("runners", None)  # Rebuild runners with new key
-        st.caption("✅ Using your custom API key")
-
-    st.divider()
-    st.header("🤖 Agent Pipeline")
-
-    st.markdown(
-        """
-        <div class="agent-card" style="--accent:#6C63FF;">
-            <div><strong>🧠 Orchestrator</strong><span>Plans & delegates tasks</span></div>
-        </div>
-        <div class="agent-card" style="--accent:#00BFA5;">
-            <div><strong>🔍 Fetcher Agent</strong><span>Searches arXiv papers</span></div>
-        </div>
-        <div class="agent-card" style="--accent:#FF7043;">
-            <div><strong>📝 Analyzer Agent</strong><span>Writes structured notes</span></div>
-        </div>
-        <div class="agent-card" style="--accent:#FFA000;">
-            <div><strong>⚖️ Critic Agent</strong><span>Scores novelty &amp; critiques</span></div>
-        </div>
-        <div class="agent-card" style="--accent:#29B6F6;">
-            <div><strong>📚 Citation Manager</strong><span>Saves .md, BibTeX &amp; deadlines</span></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    if st.button("🗑️ Clear Chat History", use_container_width=True):
+    if st.button("➕ New Chat", use_container_width=True, type="primary"):
         st.session_state.messages = []
         st.rerun()
 
     st.divider()
-    st.header("📂 Saved Research Outputs")
 
-    if st.button("🔄 Refresh Files", use_container_width=True):
-        st.rerun()
-
-    st.subheader("📝 Study Notes")
     note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
-    if note_files:
-        selected_note = st.selectbox(
-            "Select a note to read:",
-            note_files,
-            format_func=lambda p: p.name,
-        )
-        if selected_note:
-            with st.expander("📖 Preview Note", expanded=True):
-                st.markdown(selected_note.read_text(encoding="utf-8"))
-            st.download_button(
-                label="⬇️ Download Note (.md)",
-                data=selected_note.read_text(encoding="utf-8"),
-                file_name=selected_note.name,
-                mime="text/markdown",
+    with st.expander(f"📝 Notes ({len(note_files)})", expanded=False):
+        if note_files:
+            selected_note = st.selectbox(
+                "Note",
+                note_files,
+                format_func=lambda p: p.name,
+                label_visibility="collapsed",
             )
-    else:
-        st.caption("No notes saved yet. Ask the agent to research a topic!")
+            if selected_note:
+                note_content = selected_note.read_text(encoding="utf-8")
+                st.markdown(note_content)
+                st.download_button(
+                    label="⬇️ Download .md",
+                    data=note_content,
+                    file_name=selected_note.name,
+                    mime="text/markdown",
+                    use_container_width=True,
+                )
+        else:
+            st.caption("No notes yet.")
 
-    st.divider()
-
-    st.subheader("📚 BibTeX Citations")
-    if BIB_FILE.exists() and BIB_FILE.stat().st_size > 0:
-        bib_text = BIB_FILE.read_text(encoding="utf-8")
-        st.download_button(
-            label="⬇️ Download references.bib",
-            data=bib_text,
-            file_name="references.bib",
-            mime="text/plain",
-        )
-        with st.expander("View BibTeX Entries"):
+    has_bib = BIB_FILE.exists() and BIB_FILE.stat().st_size > 0
+    with st.expander("📚 BibTeX", expanded=False):
+        if has_bib:
+            bib_text = BIB_FILE.read_text(encoding="utf-8")
+            st.download_button(
+                label="⬇️ Download references.bib",
+                data=bib_text,
+                file_name="references.bib",
+                mime="text/plain",
+                use_container_width=True,
+            )
             st.code(bib_text, language="bibtex")
-    else:
-        st.caption("No BibTeX entries yet.")
+        else:
+            st.caption("No citations yet.")
+
+    has_deadlines = DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0
+    with st.expander("📅 Deadlines", expanded=False):
+        if has_deadlines:
+            st.markdown(DEADLINES_FILE.read_text(encoding="utf-8"))
+        else:
+            st.caption("No deadlines yet.")
 
     st.divider()
-
-    st.subheader("📅 Deadlines")
-    if DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0:
-        with st.expander("View Logged Deadlines", expanded=True):
-            st.markdown(DEADLINES_FILE.read_text(encoding="utf-8"))
-    else:
-        st.caption("No deadlines logged yet.")
+    with st.expander("⚙️ Settings", expanded=False):
+        user_api_key = st.text_input(
+            "Gemini API Key",
+            type="password",
+            placeholder="AIza...",
+            help="Optional: use your own Google AI Studio key.",
+        )
+        if user_api_key:
+            if st.session_state.get("_custom_api_key") != user_api_key:
+                st.session_state["_custom_api_key"] = user_api_key
+                os.environ["GOOGLE_API_KEY"] = user_api_key
+                os.environ["GEMINI_API_KEY"] = user_api_key
+                st.session_state.pop("runners", None)
+            st.caption("✅ Custom key active")
 
 
 # ── Main Chat Interface ───────────────────────────────────────────────────────
