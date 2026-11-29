@@ -7,6 +7,7 @@ Agents:
 """
 
 import asyncio
+import concurrent.futures
 import copy
 import io
 import os
@@ -14,13 +15,19 @@ import time
 from pathlib import Path
 
 import certifi
-import nest_asyncio
-
-# Allow asyncio.run() inside Streamlit's already-running event loop
-nest_asyncio.apply()
 
 # Ensure Python uses the bundled, up-to-date CA certificates
 os.environ["SSL_CERT_FILE"] = certifi.where()
+
+
+def _run_async(coro):
+    """Run an async coroutine safely even if an event loop (e.g. uvloop) is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -218,12 +225,13 @@ def run_agent(
     placeholder,
     pipeline_status,
     timeout: float = DEFAULT_TIMEOUT,
+    models: list[str] | None = None,
 ) -> str:
     last_err = None
-    for model in FALLBACK_MODELS:
+    for model in (models or FALLBACK_MODELS):
         for attempt in range(MAX_RETRIES):
             try:
-                return asyncio.run(
+                return _run_async(
                     asyncio.wait_for(
                         _stream(
                             model,
@@ -272,7 +280,7 @@ def run_agent(
 def _new_adk_session() -> str:
     """Create a fresh ADK session so old chat history doesn't consume tokens."""
     sid = f"session_{int(time.time() * 1000)}"
-    asyncio.run(
+    _run_async(
         st.session_state.session_service.create_session(
             app_name=APP_NAME,
             user_id=USER_ID,
@@ -556,6 +564,7 @@ if prompt:
                     reply_placeholder,
                     pipeline_status,
                     timeout=float(agent_timeout),
+                    models=effective_fallback,
                 )
                 st.session_state["_last_request_time"] = time.time()
                 if reply:

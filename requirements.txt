@@ -4,4 +4,3 @@ arxiv
 python-dotenv
 certifi
 pypdf
-nest_asyncio
