@@ -120,11 +120,17 @@ def run_agent(prompt: str, placeholder, status_box) -> str:
                 last_err = e
                 err_str = str(e)
                 is_503 = "503" in err_str or "UNAVAILABLE" in err_str
+                is_429 = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str
                 is_404 = "404" in err_str or "NOT_FOUND" in err_str
 
                 if is_404:
                     # Model gone — skip remaining retries for this model
                     placeholder.caption(f"⚠️ `{model}` not available, trying next model…")
+                    break
+
+                if is_429:
+                    # Rate limit hit on this model — rotate immediately to next model
+                    placeholder.caption(f"⏳ `{model}` rate-limited (429), switching model…")
                     break
 
                 if is_503 and attempt < MAX_RETRIES - 1:
@@ -161,6 +167,22 @@ if "messages" not in st.session_state:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
+    st.header("🔑 API Key (Optional)")
+    user_api_key = st.text_input(
+        "Use your own Gemini API key",
+        type="password",
+        placeholder="AIza...",
+        help="Optional: enter your own Google AI Studio key to avoid shared rate limits.",
+    )
+    if user_api_key:
+        if st.session_state.get("_custom_api_key") != user_api_key:
+            st.session_state["_custom_api_key"] = user_api_key
+            os.environ["GOOGLE_API_KEY"] = user_api_key
+            os.environ["GEMINI_API_KEY"] = user_api_key
+            st.session_state.pop("runners", None)  # Rebuild runners with new key
+        st.caption("✅ Using your custom API key")
+
+    st.divider()
     st.header("🤖 Agent Pipeline")
 
     # Visual pipeline diagram
@@ -265,20 +287,48 @@ for msg in st.session_state.messages:
         st.markdown(msg["content"])
 
 # Chat input
+COOLDOWN_SECONDS = 5.0
 if prompt := st.chat_input("e.g., Find 2 papers on multi-agent reasoning and critique them"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
+    cache = st.session_state.setdefault("response_cache", {})
+    cache_key = prompt.strip().lower()
+
     with st.chat_message("assistant"):
         status_box = st.empty()
         reply_placeholder = st.empty()
-        reply_placeholder.caption("🧠 Orchestrator is planning the pipeline…")
-        try:
-            reply = run_agent(prompt, reply_placeholder, status_box)
-        except Exception as e:
-            reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
+
+        if cache_key in cache:
+            reply = cache[cache_key]
             reply_placeholder.markdown(reply)
+            status_box.caption("⚡ Served from session cache (0 API calls)")
+        else:
+            last_req = st.session_state.get("_last_request_time", 0.0)
+            elapsed = time.time() - last_req
+            if elapsed < COOLDOWN_SECONDS:
+                wait_for = COOLDOWN_SECONDS - elapsed
+                reply_placeholder.caption(f"⏳ Rate-limit cooldown: waiting {wait_for:.1f}s…")
+                time.sleep(wait_for)
+
+            reply_placeholder.caption("🧠 Orchestrator is planning the pipeline…")
+            try:
+                reply = run_agent(prompt, reply_placeholder, status_box)
+                st.session_state["_last_request_time"] = time.time()
+                if reply:
+                    cache[cache_key] = reply
+            except Exception as e:
+                err_text = str(e)
+                if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+                    reply = (
+                        "⚠️ **Rate limit reached (429):** All fallback models are currently "
+                        "rate-limited. Please wait a minute or enter your own Gemini API key "
+                        "in the sidebar."
+                    )
+                else:
+                    reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
+                reply_placeholder.markdown(reply)
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
     st.rerun()

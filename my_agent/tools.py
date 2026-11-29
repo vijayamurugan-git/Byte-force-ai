@@ -2,6 +2,7 @@
 
 import datetime
 import re
+import time
 from pathlib import Path
 
 import arxiv
@@ -11,6 +12,10 @@ NOTES_DIR = BASE_DIR / "notes"
 NOTES_DIR.mkdir(parents=True, exist_ok=True)
 BIB_FILE = BASE_DIR / "references.bib"
 DEADLINES_FILE = BASE_DIR / "deadlines.md"
+
+# Simple in-memory TTL cache for arXiv searches (10 minutes)
+_ARXIV_CACHE: dict[tuple[str, int], tuple[float, list[dict]]] = {}
+_ARXIV_CACHE_TTL = 600.0
 
 
 # ---------------------------------------------------------------------------
@@ -27,9 +32,17 @@ def search_arxiv_papers(topic: str, max_results: int = 3) -> list[dict]:
     Returns:
         A list of dicts with title, authors, published, abstract, pdf_url, bib_key.
     """
+    capped = min(max_results, 5)
+    cache_key = (topic.strip().lower(), capped)
+    now = time.time()
+    if cache_key in _ARXIV_CACHE:
+        ts, cached_papers = _ARXIV_CACHE[cache_key]
+        if now - ts < _ARXIV_CACHE_TTL:
+            return cached_papers
+
     search = arxiv.Search(
         query=topic,
-        max_results=min(max_results, 5),
+        max_results=capped,
         sort_by=arxiv.SortCriterion.SubmittedDate,
     )
     papers = []
@@ -52,6 +65,7 @@ def search_arxiv_papers(topic: str, max_results: int = 3) -> list[dict]:
                 "pdf_url": result.pdf_url,
             }
         )
+    _ARXIV_CACHE[cache_key] = (now, papers)
     return papers
 
 
