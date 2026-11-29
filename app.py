@@ -6,14 +6,14 @@ Agents:
 """
 
 import asyncio
-import certifi
-# Ensure Python uses the bundled, up‑to‑date CA certificates
-os.environ["SSL_CERT_FILE"] = certifi.where()
-
 import copy
 import os
 import time
 from pathlib import Path
+
+import certifi
+# Ensure Python uses the bundled, up-to-date CA certificates
+os.environ["SSL_CERT_FILE"] = certifi.where()
 
 import streamlit as st
 from dotenv import load_dotenv

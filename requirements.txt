@@ -2,3 +2,4 @@ streamlit
 google-adk
 arxiv
 python-dotenv
+certifi
