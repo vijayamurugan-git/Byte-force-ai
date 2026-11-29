@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
@@ -6,17 +7,47 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-# Load your GEMINI_API_KEY from .env
+# 1. Load GEMINI_API_KEY from local .env OR Streamlit Cloud Secrets BEFORE importing my_agent
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
+if "GEMINI_API_KEY" in st.secrets:
+    os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 
-# Import your existing ADK research agent
+# 2. Import your ADK research agent after environment variables are set
 from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
 st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
+
+
+async def _run_agent_async(runner: Runner, session_id: str, prompt: str) -> str:
+    """Runs the ADK agent asynchronously and collects the final response text."""
+    content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+    final_response = ""
+    async for event in runner.run_async(
+        user_id=USER_ID,
+        session_id=session_id,
+        new_message=content,
+    ):
+        if event.is_final_response() and event.content and event.content.parts:
+            final_response = "".join(
+                part.text for part in event.content.parts if part.text
+            )
+    return final_response or "Done! Check your saved notes in the sidebar."
+
+
+def run_agent(prompt: str) -> str:
+    """Executes the async ADK runner cleanly inside a fresh event loop."""
+    return asyncio.run(
+        _run_agent_async(
+            st.session_state.runner,
+            st.session_state.session_id,
+            prompt,
+        )
+    )
+
 
 # Initialize ADK Runner and Session once per browser session
 if "session_service" not in st.session_state:
@@ -37,23 +68,6 @@ if "session_service" not in st.session_state:
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
-
-
-def run_agent(prompt: str) -> str:
-    """Sends a prompt to the ADK root_agent and returns the final text response."""
-    content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
-    final_response = ""
-
-    for event in st.session_state.runner.run(
-        user_id=USER_ID,
-        session_id=st.session_state.session_id,
-        new_message=content,
-    ):
-        if event.is_final_response() and event.content and event.content.parts:
-            final_response = "".join(
-                part.text for part in event.content.parts if part.text
-            )
-    return final_response or "Done! Check your saved notes in the sidebar."
 
 
 # --- SIDEBAR: Saved Notes, BibTeX & Deadlines ---
@@ -129,7 +143,10 @@ if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning 
 
     with st.chat_message("assistant"):
         with st.spinner("Searching arXiv, analyzing papers, and saving notes..."):
-            reply = run_agent(prompt)
+            try:
+                reply = run_agent(prompt)
+            except Exception as e:
+                reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
             st.markdown(reply)
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
