@@ -30,7 +30,7 @@ try:
 except Exception:
     pass  # Running locally — API key loaded from .env above
 
-from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
+from my_agent.agent import root_agent
 
 # ── App config ────────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -239,58 +239,56 @@ if "session_service" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []  # list of {"title": str, "messages": list}
+
+
+def _archive_current_chat():
+    """Save current conversation to Recent Chats if it has messages."""
+    msgs = st.session_state.get("messages", [])
+    if msgs:
+        first_user = next((m["content"] for m in msgs if m["role"] == "user"), "Chat")
+        title = (first_user[:34] + "…") if len(first_user) > 34 else first_user
+        st.session_state.chat_history.insert(0, {"title": title, "messages": list(msgs)})
+        st.session_state.chat_history = st.session_state.chat_history[:10]
+
 
 # ── Sidebar (ChatGPT / Gemini style) ──────────────────────────────────────────
 with st.sidebar:
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
+        _archive_current_chat()
         st.session_state.messages = []
         st.rerun()
 
     st.divider()
 
-    note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
-    with st.expander(f"📝 Notes ({len(note_files)})", expanded=False):
-        if note_files:
-            selected_note = st.selectbox(
-                "Note",
-                note_files,
-                format_func=lambda p: p.name,
-                label_visibility="collapsed",
-            )
-            if selected_note:
-                note_content = selected_note.read_text(encoding="utf-8")
-                st.markdown(note_content)
-                st.download_button(
-                    label="⬇️ Download .md",
-                    data=note_content,
-                    file_name=selected_note.name,
-                    mime="text/markdown",
-                    use_container_width=True,
-                )
-        else:
-            st.caption("No notes yet.")
+    response_mode = st.selectbox(
+        "🎛️ Response Mode",
+        ["Balanced", "Deep Research (arXiv)", "Fast & Concise"],
+        index=0,
+    )
 
-    has_bib = BIB_FILE.exists() and BIB_FILE.stat().st_size > 0
-    with st.expander("📚 BibTeX", expanded=False):
-        if has_bib:
-            bib_text = BIB_FILE.read_text(encoding="utf-8")
-            st.download_button(
-                label="⬇️ Download references.bib",
-                data=bib_text,
-                file_name="references.bib",
-                mime="text/plain",
-                use_container_width=True,
-            )
-            st.code(bib_text, language="bibtex")
-        else:
-            st.caption("No citations yet.")
+    if st.session_state.chat_history:
+        st.caption("💬 Recent Chats")
+        for idx, chat in enumerate(st.session_state.chat_history):
+            if st.button(chat["title"], key=f"hist_{idx}", use_container_width=True):
+                _archive_current_chat()
+                st.session_state.messages = list(chat["messages"])
+                st.session_state.chat_history.pop(idx)
+                st.rerun()
 
-    has_deadlines = DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0
-    with st.expander("📅 Deadlines", expanded=False):
-        if has_deadlines:
-            st.markdown(DEADLINES_FILE.read_text(encoding="utf-8"))
-        else:
-            st.caption("No deadlines yet.")
+    if st.session_state.messages:
+        export_md = "\n\n---\n\n".join(
+            f"**{'You' if m['role'] == 'user' else 'Assistant'}:**\n\n{m['content']}"
+            for m in st.session_state.messages
+        )
+        st.download_button(
+            label="⬇️ Export Chat (.md)",
+            data=export_md,
+            file_name="research_chat.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
 
     st.divider()
     with st.expander("⚙️ Settings", expanded=False):
@@ -310,30 +308,13 @@ with st.sidebar:
 
 
 # ── Main Chat Interface ───────────────────────────────────────────────────────
-bib_count = (
-    BIB_FILE.read_text(encoding="utf-8").count("@")
-    if BIB_FILE.exists()
-    else 0
-)
-deadline_count = (
-    DEADLINES_FILE.read_text(encoding="utf-8").count("### ")
-    if DEADLINES_FILE.exists()
-    else 0
-)
-
 st.markdown(
-    f"""
+    """
     <div class="hero-banner">
         <div class="hero-title">🔬 Multi-Agent Research Studio</div>
         <p class="hero-sub">
-            Powered by Google ADK &amp; Gemini &bull;
-            Orchestrator &rarr; Fetcher &rarr; Analyzer &rarr; Critic &rarr; Citation Manager
+            Ask anything or search arXiv with specialized AI agents
         </p>
-        <div class="metric-row">
-            <div class="metric-pill">📝 {len(note_files)} Study Notes</div>
-            <div class="metric-pill">📚 {bib_count} BibTeX Citations</div>
-            <div class="metric-pill">📅 {deadline_count} Deadlines</div>
-        </div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -352,8 +333,8 @@ if not st.session_state.messages:
     with q2:
         if st.button("🎥 Find 2 papers on diffusion video generation", use_container_width=True):
             selected_quick_prompt = "Find 2 recent papers on diffusion models for video generation"
-        if st.button("📂 List my saved research notes", use_container_width=True):
-            selected_quick_prompt = "List my saved notes"
+        if st.button("💡 Explain Lenz's law simply", use_container_width=True):
+            selected_quick_prompt = "Explain Lenz's law simply with an example"
 
 # Chat history
 for msg in st.session_state.messages:
@@ -371,7 +352,13 @@ if prompt:
         st.markdown(prompt)
 
     cache = st.session_state.setdefault("response_cache", {})
-    cache_key = prompt.strip().lower()
+    cache_key = f"{response_mode}:{prompt.strip().lower()}"
+
+    mode_prefix = {
+        "Fast & Concise": "[Respond concisely in 3-5 bullet points or a short paragraph] ",
+        "Deep Research (arXiv)": "[Use the research pipeline: search arXiv, analyze, and critique] ",
+    }.get(response_mode, "")
+    agent_prompt = f"{mode_prefix}{prompt}"
 
     with st.chat_message("assistant", avatar="🤖"):
         status_box = st.empty()
@@ -391,7 +378,7 @@ if prompt:
 
             reply_placeholder.caption("🧠 Orchestrator is planning the pipeline…")
             try:
-                reply = run_agent(prompt, reply_placeholder, status_box)
+                reply = run_agent(agent_prompt, reply_placeholder, status_box)
                 st.session_state["_last_request_time"] = time.time()
                 if reply:
                     cache[cache_key] = reply
