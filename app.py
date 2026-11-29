@@ -8,63 +8,77 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-# 1. Load GEMINI_API_KEY from local .env OR Streamlit Cloud Secrets BEFORE importing my_agent
+# 1. Load GEMINI_API_KEY before importing my_agent
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
 if "GEMINI_API_KEY" in st.secrets:
     os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
 
-# 2. Import your ADK research agent after environment variables are set
 from my_agent.agent import root_agent, NOTES_DIR, BIB_FILE, DEADLINES_FILE
 
 st.set_page_config(page_title="Research & Study Agent", page_icon="📚", layout="wide")
 
 APP_NAME = "research_app"
 USER_ID = "local_user"
-FALLBACK_MODELS = ["gemini-3.8-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+# Put the fast, available model first to avoid 503 retry delays
+FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash-lite", "gemini-3.8-flash"]
 
-async def _run_single_model(model_name: str, session_id: str, prompt: str) -> str:
-    """Runs the ADK agent with a specific Gemini model."""
-    agent_for_model = copy.copy(root_agent)
-    agent_for_model.model = model_name
-    runner = Runner(
-        agent=agent_for_model,
-        app_name=APP_NAME,
-        session_service=st.session_state.session_service,
-    )
+
+def get_runner(model_name: str) -> Runner:
+    """Caches one ADK Runner per model in session_state so it isn't rebuilt every turn."""
+    runners = st.session_state.setdefault("runners", {})
+    if model_name not in runners:
+        agent_copy = copy.copy(root_agent)
+        agent_copy.model = model_name
+        runners[model_name] = Runner(
+            agent=agent_copy,
+            app_name=APP_NAME,
+            session_service=st.session_state.session_service,
+        )
+    return runners[model_name]
+
+
+async def _stream_single_model(model_name: str, session_id: str, prompt: str, placeholder) -> str:
+    """Streams chunks from ADK directly into a Streamlit placeholder for instant visual feedback."""
+    runner = get_runner(model_name)
     content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
-    final_response = ""
+    accumulated = ""
+
     async for event in runner.run_async(
         user_id=USER_ID,
         session_id=session_id,
         new_message=content,
     ):
-        if event.is_final_response() and event.content and event.content.parts:
-            final_response = "".join(
-                part.text for part in event.content.parts if part.text
-            )
-    return final_response or "Done! Check your saved notes in the sidebar."
+        if event.content and event.content.parts:
+            chunk = "".join(part.text for part in event.content.parts if part.text)
+            if chunk:
+                if event.is_final_response():
+                    accumulated = chunk
+                else:
+                    accumulated += chunk
+                placeholder.markdown(accumulated + "▌")
+
+    final_text = accumulated or "Done! Check your saved notes in the sidebar."
+    placeholder.markdown(final_text)
+    return final_text
 
 
-def run_agent(prompt: str, status_box) -> str:
-    """Tries models in order with a 45s timeout and clear error reporting."""
+def run_agent_fast(prompt: str, placeholder) -> str:
+    """Runs the cached runner with fast failover and live UI updates."""
     last_error = None
     for model_name in FALLBACK_MODELS:
-        status_box.write(f"Querying `{model_name}`...")
         try:
             return asyncio.run(
                 asyncio.wait_for(
-                    _run_single_model(model_name, st.session_state.session_id, prompt),
-                    timeout=45.0,
+                    _stream_single_model(
+                        model_name, st.session_state.session_id, prompt, placeholder
+                    ),
+                    timeout=35.0,
                 )
             )
-        except asyncio.TimeoutError:
-            last_error = TimeoutError(f"`{model_name}` took longer than 45s to respond.")
-            status_box.write(f"`{model_name}` timed out, switching...")
-            continue
         except Exception as e:
             last_error = e
-            status_box.write(f"`{model_name}` unavailable ({type(e).__name__}), switching...")
+            placeholder.caption(f"Switching from `{model_name}`...")
             continue
     raise last_error
 
@@ -92,7 +106,6 @@ with st.sidebar:
     if st.button("🔄 Refresh Files"):
         st.rerun()
 
-    # 1. Markdown Study Notes
     st.subheader("📝 Study Notes")
     note_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
     if note_files:
@@ -115,7 +128,6 @@ with st.sidebar:
 
     st.divider()
 
-    # 2. BibTeX Citations
     st.subheader("📚 BibTeX Citations")
     if BIB_FILE.exists() and BIB_FILE.stat().st_size > 0:
         bib_text = BIB_FILE.read_text(encoding="utf-8")
@@ -132,7 +144,6 @@ with st.sidebar:
 
     st.divider()
 
-    # 3. Deadlines
     st.subheader("📅 Deadlines")
     if DEADLINES_FILE.exists() and DEADLINES_FILE.stat().st_size > 0:
         with st.expander("View Logged Deadlines", expanded=True):
@@ -145,26 +156,23 @@ with st.sidebar:
 st.title("🔬 Academic Research & Study Agent")
 st.caption("Powered by Google ADK & Gemini • Searches arXiv, writes Markdown notes, and tracks citations")
 
-# Display chat history
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# Chat input box
 if prompt := st.chat_input("e.g., Find 2 recent papers on multi-agent reasoning and save their notes"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
-        with st.status("Running research agent...", expanded=True) as status:
-            try:
-                reply = run_agent(prompt, status)
-                status.update(label="Complete!", state="complete", expanded=False)
-            except Exception as e:
-                status.update(label="Error", state="error", expanded=True)
-                reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
-        st.markdown(reply)
+        reply_placeholder = st.empty()
+        reply_placeholder.caption("Thinking...")
+        try:
+            reply = run_agent_fast(prompt, reply_placeholder)
+        except Exception as e:
+            reply = f"⚠️ **Agent Error:** `{type(e).__name__}: {e}`"
+            reply_placeholder.markdown(reply)
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
     st.rerun()
