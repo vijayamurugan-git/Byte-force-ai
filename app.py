@@ -1015,12 +1015,17 @@ if not st.session_state.messages:
 # ── Chat history ──────────────────────────────────────────────────────────────
 def _render_message(content: str):
     """Render a message, displaying inline any IMAGE_GENERATED:<path> or PDF_GENERATED:<path> tokens."""
+    import base64 as _base64
     import re as _re
-    # Split on IMAGE_GENERATED / PDF_GENERATED tokens so we can display text, images, and PDFs interleaved
-    parts = _re.split(r"((?:IMAGE_GENERATED|PDF_GENERATED):[^\s\n]+)", content)
+    # Split on IMAGE_GENERATED / PDF_GENERATED tokens (handling optional backticks and paths with spaces)
+    parts = _re.split(
+        r"(`?(?:IMAGE_GENERATED|PDF_GENERATED):[^\n`\"'<>]+?\.(?:png|jpg|jpeg|webp|gif|pdf)`?|(?:IMAGE_GENERATED|PDF_GENERATED):[^\s\n`]+)",
+        content,
+    )
     for part in parts:
-        if part.startswith("IMAGE_GENERATED:"):
-            img_path = part[len("IMAGE_GENERATED:"):].strip()
+        cleaned_part = part.strip().strip("`")
+        if cleaned_part.startswith("IMAGE_GENERATED:"):
+            img_path = cleaned_part[len("IMAGE_GENERATED:"):].strip().rstrip(".,;)")
             if img_path.startswith("IMAGE_UNAVAILABLE"):
                 st.warning("⚠️ Image generation is not available in this environment (requires Gemini Enterprise mode).")
             else:
@@ -1028,16 +1033,28 @@ def _render_message(content: str):
                     st.image(img_path, caption="🎨 AI-Generated Research Image", use_container_width=True)
                 except Exception:
                     st.markdown(f"_(Generated image not found: `{img_path}`)_")
-        elif part.startswith("PDF_GENERATED:"):
-            pdf_path = Path(part[len("PDF_GENERATED:"):].strip())
+        elif cleaned_part.startswith("PDF_GENERATED:"):
+            pdf_path = Path(cleaned_part[len("PDF_GENERATED:"):].strip().rstrip(".,;)"))
             if pdf_path.exists():
+                pdf_bytes = pdf_path.read_bytes()
                 st.download_button(
                     label=f"📄 Download PDF ({pdf_path.name})",
-                    data=pdf_path.read_bytes(),
+                    data=pdf_bytes,
                     file_name=pdf_path.name,
                     mime="application/pdf",
-                    key=f"dl_{pdf_path.name}_{hash(content)}",
+                    key=f"dl_{pdf_path.name}_{abs(hash(content))}",
                 )
+                with st.expander(f"👁️ Preview PDF ({pdf_path.name})", expanded=True):
+                    if hasattr(st, "pdf"):
+                        st.pdf(pdf_bytes)
+                    else:
+                        b64_pdf = _base64.b64encode(pdf_bytes).decode("utf-8")
+                        st.markdown(
+                            f'<iframe src="data:application/pdf;base64,{b64_pdf}" '
+                            'width="100%" height="520" type="application/pdf" '
+                            'style="border:1px solid #334155;border-radius:8px;"></iframe>',
+                            unsafe_allow_html=True,
+                        )
             else:
                 st.markdown(f"_(Generated PDF not found: `{pdf_path}`)_")
         elif part.strip():

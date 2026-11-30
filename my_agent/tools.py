@@ -6,8 +6,6 @@ import io
 import json
 import os
 import re
-import random
-import pandas as pd
 import sqlite3
 import time
 import urllib.error
@@ -600,8 +598,8 @@ def export_to_latex(
 # PDF export tool (fpdf2)
 # ---------------------------------------------------------------------------
 
-def _pdf_safe_text(text: str) -> str:
-    """Normalize Unicode text so built-in PDF core fonts render cleanly without errors."""
+def _pdf_safe_text(text: str, max_word_len: int = 55) -> str:
+    """Normalize Unicode text and break overlong tokens so fpdf2 never runs out of horizontal space."""
     replacements = {
         "\u2014": "--",
         "\u2013": "-",
@@ -616,7 +614,25 @@ def _pdf_safe_text(text: str) -> str:
     }
     for src, dst in replacements.items():
         text = text.replace(src, dst)
-    return text.encode("latin-1", errors="ignore").decode("latin-1")
+    latin = text.encode("latin-1", errors="ignore").decode("latin-1")
+
+    # Break any unbroken word/URL/path longer than max_word_len so multi_cell can wrap it
+    tokens = latin.split(" ")
+    wrapped_tokens = []
+    for tok in tokens:
+        if len(tok) > max_word_len:
+            wrapped_tokens.extend(
+                tok[i : i + max_word_len] for i in range(0, len(tok), max_word_len)
+            )
+        else:
+            wrapped_tokens.append(tok)
+    return " ".join(wrapped_tokens)
+
+
+def _pdf_write_line(pdf, height: float, text: str) -> None:
+    """Reset X to the left margin and render text across the full effective page width."""
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, height, text)
 
 
 def export_to_pdf(
@@ -639,23 +655,26 @@ def export_to_pdf(
     except ImportError as exc:
         return f"[PDF generation failed: fpdf2 is not installed ({exc})]"
 
+    title = (title or "Research Report").strip()
+    authors = (authors or "Multi-Agent Research Studio").strip()
+
     pdf_dir = BASE_DIR / "pdf_exports"
     pdf_dir.mkdir(parents=True, exist_ok=True)
-    safe_title = re.sub(r"[^\w\-_ ]", "_", title)[:50].strip() or "research_report"
+    safe_title = re.sub(r"[^\w\-]+", "_", title).strip("_")[:50] or "research_report"
     pdf_path = pdf_dir / f"{safe_title}_{int(time.time())}.pdf"
 
     pdf = FPDF()
+    pdf.set_margins(15, 15, 15)
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
-    pdf.set_margins(15, 15, 15)
 
     # Title & metadata
     pdf.set_font("Helvetica", "B", 18)
-    pdf.multi_cell(0, 9, _pdf_safe_text(title))
+    _pdf_write_line(pdf, 9, _pdf_safe_text(title))
     pdf.ln(2)
     pdf.set_font("Helvetica", "I", 10)
     pdf.set_text_color(90, 95, 110)
-    pdf.multi_cell(0, 6, _pdf_safe_text(f"{authors}  |  Generated {datetime.date.today()}"))
+    _pdf_write_line(pdf, 6, _pdf_safe_text(f"{authors}  |  Generated {datetime.date.today()}"))
     pdf.set_text_color(20, 20, 20)
     pdf.ln(3)
     pdf.line(15, pdf.get_y(), 195, pdf.get_y())
@@ -667,13 +686,18 @@ def export_to_pdf(
             pdf.ln(3)
             continue
 
+        # Skip markdown code fences
+        if line.startswith("```"):
+            continue
+
         # Embed local image if referenced via IMAGE_SAVED/IMAGE_GENERATED token
         img_match = re.search(r"(?:IMAGE_SAVED|IMAGE_GENERATED):([^\s]+)", line)
         if img_match:
             img_file = Path(img_match.group(1).strip())
             if img_file.exists():
                 try:
-                    pdf.image(str(img_file), w=160)
+                    pdf.set_x(pdf.l_margin)
+                    pdf.image(str(img_file), w=min(160, pdf.epw))
                     pdf.ln(4)
                 except Exception:
                     pass
@@ -687,11 +711,12 @@ def export_to_pdf(
             if img_file.exists():
                 try:
                     alt_text = md_img_match.group(1) or ""
-                    pdf.image(str(img_file), w=160)
+                    pdf.set_x(pdf.l_margin)
+                    pdf.image(str(img_file), w=min(160, pdf.epw))
                     if alt_text:
                         pdf.set_font("Helvetica", "I", 9)
                         pdf.set_text_color(100, 100, 100)
-                        pdf.multi_cell(0, 5, _pdf_safe_text(alt_text))
+                        _pdf_write_line(pdf, 5, _pdf_safe_text(alt_text))
                         pdf.set_text_color(20, 20, 20)
                     pdf.ln(4)
                 except Exception:
@@ -705,26 +730,26 @@ def export_to_pdf(
         if line.startswith("### "):
             pdf.ln(2)
             pdf.set_font("Helvetica", "B", 12)
-            pdf.multi_cell(0, 6, clean[4:].strip())
+            _pdf_write_line(pdf, 6, clean[4:].strip())
         elif line.startswith("## "):
             pdf.ln(3)
             pdf.set_font("Helvetica", "B", 14)
-            pdf.multi_cell(0, 7, clean[3:].strip())
+            _pdf_write_line(pdf, 7, clean[3:].strip())
         elif line.startswith("# "):
             pdf.ln(4)
             pdf.set_font("Helvetica", "B", 16)
-            pdf.multi_cell(0, 8, clean[2:].strip())
+            _pdf_write_line(pdf, 8, clean[2:].strip())
         elif re.match(r"^[-*•]\s+", line):
             pdf.set_font("Helvetica", "", 11)
             bullet_text = re.sub(r"^[-*•]\s+", "- ", clean)
-            pdf.multi_cell(0, 6, bullet_text)
+            _pdf_write_line(pdf, 6, bullet_text)
         elif line in ("---", "***"):
             pdf.ln(2)
             pdf.line(15, pdf.get_y(), 195, pdf.get_y())
             pdf.ln(3)
         else:
             pdf.set_font("Helvetica", "", 11)
-            pdf.multi_cell(0, 6, clean)
+            _pdf_write_line(pdf, 6, clean)
 
     pdf.output(str(pdf_path))
     return f"PDF_SAVED:{pdf_path}"

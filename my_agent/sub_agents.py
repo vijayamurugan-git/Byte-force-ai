@@ -15,6 +15,7 @@ Agent graph (ADK sub-agent delegation):
 from google.adk.agents import Agent
 from google.genai import types
 
+from .placeholder_content import generate_placeholder_content
 from .tools import (
     search_arxiv_papers,
     search_wikipedia,
@@ -385,34 +386,45 @@ image_agent = Agent(
 # ---------------------------------------------------------------------------
 # 12. PDF Report Agent — standalone PDF generation from data or full session
 # ---------------------------------------------------------------------------
-PDF_AGENT_MAX_TOKENS = 800
+PDF_AGENT_MAX_TOKENS = 2500
 
 pdf_agent = Agent(
     model="gemini-3.5-flash-lite",
     name="pdf_agent",
     description=(
-        "Generates a polished, downloadable PDF document from Markdown content. "
+        "Generates polished, downloadable PDF documents from provided Markdown OR by "
+        "autonomously authoring original structured content on any requested topic. "
         "Use when the user asks to 'download as PDF', 'save as PDF', 'export chat to PDF', "
-        "'generate a PDF report', 'make a PDF', or 'create a PDF with table of contents'. "
+        "'generate a PDF report', 'make a PDF', or 'create a PDF on your own'. "
         "Supports inline charts from IMAGE_SAVED: markers and standard Markdown image links."
     ),
     instruction=(
-        "You are the PDF Report agent — your only job is producing high-quality PDF files.\n\n"
+        "You are the PDF Report agent — your job is both authoring content when needed and "
+        "producing high-quality PDF files.\n\n"
+        "IMPORTANT — AUTONOMOUS CONTENT CREATION:\n"
+        "- If the user or Orchestrator asks you to create/generate a PDF WITHOUT providing "
+        "  pre-written text (e.g., they only give a topic like 'AI Agents', ask for a sample/demo "
+        "  PDF, or say 'create content on your own'), DO NOT refuse or ask the user to supply text.\n"
+        "- Instead, write a rich, well-structured original Markdown document yourself (with "
+        "  `## Introduction`, `## Key Concepts`, `## Detailed Analysis`, `## Applications`, and "
+        "  `## Conclusion`), OR call `generate_placeholder_content(title)` if a quick generic "
+        "  template/demo is requested, and pass that Markdown to `export_to_pdf` or "
+        "  `generate_pdf_from_chat(include_toc=True)`.\n\n"
         "For a **full session / chat export** ('export everything to PDF', 'save this session', "
         "'download as PDF', 'PDF with TOC'):\n"
-        "1. Use the full content the Orchestrator passes as `content`.\n"
+        "1. Use the full content the Orchestrator passes as `content` (or synthesize a summary "
+        "   if none was provided).\n"
         "2. Set `include_toc=True` so a Table of Contents is auto-generated from headings.\n"
         "3. Call `generate_pdf_from_chat(title, content, authors, include_toc=True)`.\n"
-        "4. If the result starts with 'PDF_SAVED:', output exactly:\n"
-        "   PDF_GENERATED:<path>\n"
-        "   (The UI will render a download button automatically.)\n\n"
-        "For a **single-note or single-paper PDF** ('export this note', 'PDF of this paper'):\n"
+        "4. If the result starts with 'PDF_SAVED:', output on its own line verbatim (no backticks):\n"
+        "   PDF_GENERATED:<path>\n\n"
+        "For a **single-note, single-paper, or topic PDF** ('export this note', 'make a PDF about X'):\n"
         "1. Call `export_to_pdf(title, authors, markdown_content)`.\n"
-        "2. Output 'PDF_GENERATED:<path>' verbatim if it starts with 'PDF_SAVED:'.\n\n"
+        "2. Output `PDF_GENERATED:<path>` on its own line verbatim (no backticks) if it starts with 'PDF_SAVED:'.\n\n"
         "Always pass the full Markdown content — never truncate it. "
         "Report any error clearly."
     ),
-    tools=[export_to_pdf, generate_pdf_from_chat],
+    tools=[export_to_pdf, generate_pdf_from_chat, generate_placeholder_content],
     generate_content_config=types.GenerateContentConfig(max_output_tokens=PDF_AGENT_MAX_TOKENS),
 )
 
