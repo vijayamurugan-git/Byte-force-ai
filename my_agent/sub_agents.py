@@ -363,8 +363,8 @@ image_agent = Agent(
         "5. If the result starts with 'IMAGE_SAVED:', report:\n"
         "   'IMAGE_GENERATED:<path>' — the UI will display it automatically.\n"
         "   Also describe what the image depicts in 1-2 sentences.\n"
-        "6. If generation failed, report the error clearly and suggest rephrasing.\n"
-        "Always confirm what you generated and why it relates to the research topic."
+        "6. If generation failed or is unavailable (result starts with '[' or 'IMAGE_UNAVAILABLE:'), "
+        "do NOT output 'IMAGE_GENERATED:'. Instead, report the message clearly."
     ),
     tools=[generate_research_image],
     generate_content_config=types.GenerateContentConfig(max_output_tokens=IMAGE_MAX_TOKENS),

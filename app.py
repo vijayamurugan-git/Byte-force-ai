@@ -1013,10 +1013,13 @@ def _render_message(content: str):
     for part in parts:
         if part.startswith("IMAGE_GENERATED:"):
             img_path = part[len("IMAGE_GENERATED:"):].strip()
-            try:
-                st.image(img_path, caption="🎨 AI-Generated Research Image", use_container_width=True)
-            except Exception:
-                st.markdown(f"_(Generated image not found: `{img_path}`)_")
+            if img_path.startswith("IMAGE_UNAVAILABLE"):
+                st.warning("⚠️ Image generation is not available in this environment (requires Gemini Enterprise mode).")
+            else:
+                try:
+                    st.image(img_path, caption="🎨 AI-Generated Research Image", use_container_width=True)
+                except Exception:
+                    st.markdown(f"_(Generated image not found: `{img_path}`)_")
         elif part.strip():
             st.markdown(part)
 

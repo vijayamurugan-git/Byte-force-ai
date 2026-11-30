@@ -694,6 +694,6 @@ def generate_research_image(
     app can display as a warning.
     """
     return (
-        "IMAGE_UNAVAILABLE: Image generation requires Gemini Enterprise mode, "
-        "which is not enabled in this environment."
+        "[Image generation unavailable: Image generation requires Gemini Enterprise mode, "
+        "which is not enabled in this environment.]"
     )
