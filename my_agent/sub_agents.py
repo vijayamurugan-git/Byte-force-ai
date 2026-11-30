@@ -17,6 +17,8 @@ from google.genai import types
 
 from .tools import (
     search_arxiv_papers,
+    search_wikipedia,
+    search_semantic_scholar,
     extract_pdf_text,
     save_paper_note_and_citation,
     log_academic_deadline,
@@ -33,27 +35,24 @@ CITATION_MAX_TOKENS   = 1000
 SUMMARIZER_MAX_TOKENS = 1200
 
 # ---------------------------------------------------------------------------
-# 1. Fetcher Agent — searches arXiv + optionally extracts PDF full text
+# 1. Fetcher Agent — searches arXiv, Wikipedia, Semantic Scholar + PDF extraction
 # ---------------------------------------------------------------------------
 fetcher_agent = Agent(
     model="gemini-3.5-flash-lite",
     name="fetcher_agent",
     description=(
-        "Searches arXiv for recent papers on one or more research topics. "
-        "Returns raw paper metadata (title, authors, abstract, PDF URL, bib_key). "
-        "Can also extract full-text from a PDF URL using extract_pdf_text."
+        "Searches arXiv, Semantic Scholar, and Wikipedia for research papers and background concepts. "
+        "Returns raw paper metadata and background summaries. Can also extract full-text from a PDF URL."
     ),
     instruction=(
         "You are the Fetcher agent. Your job:\n"
-        "1. Call `search_arxiv_papers` for every topic you receive. "
-        "   If multiple topics are given, call the tool once per topic and merge results.\n"
-        "2. Return ALL paper metadata exactly as returned — do NOT summarize or drop fields.\n"
-        "3. If the orchestrator asks for full-text extraction (e.g. 'Deep Research' mode "
-        "   or when a PDF URL is provided), call `extract_pdf_text(pdf_url)` for each paper "
-        "   and include the extracted text in your response under the key 'full_text'.\n"
-        "Always pass back every paper field intact."
+        "1. Call `search_arxiv_papers` for recent academic preprints.\n"
+        "2. If published papers with citation counts are requested, call `search_semantic_scholar`.\n"
+        "3. If a general concept or background overview is needed, call `search_wikipedia`.\n"
+        "4. If full-text extraction is requested (or in Deep Research mode), call `extract_pdf_text(pdf_url)`.\n"
+        "Return all findings intact with full metadata."
     ),
-    tools=[search_arxiv_papers, extract_pdf_text],
+    tools=[search_arxiv_papers, search_semantic_scholar, search_wikipedia, extract_pdf_text],
     generate_content_config=types.GenerateContentConfig(max_output_tokens=FETCHER_MAX_TOKENS),
 )
 
@@ -61,7 +60,7 @@ fetcher_agent = Agent(
 # 2. Analyzer Agent — writes rich structured Markdown notes for each paper
 # ---------------------------------------------------------------------------
 analyzer_agent = Agent(
-    model="gemini-3.5-flash-lite",
+    model="gemini-3.5-flash",
     name="analyzer_agent",
     description=(
         "Receives paper metadata (and optionally full PDF text) and produces a rich, "
@@ -160,10 +159,10 @@ citation_agent = Agent(
 )
 
 # ---------------------------------------------------------------------------
-# 5. Summarizer Agent — cross-paper executive summary
+# 5. Summarizer Agent — cross-paper executive summary & synthesis
 # ---------------------------------------------------------------------------
 summarizer_agent = Agent(
-    model="gemini-3.5-flash-lite",
+    model="gemini-3.6-flash",
     name="summarizer_agent",
     description=(
         "Receives all analyzer notes and critic reviews and writes a concise "

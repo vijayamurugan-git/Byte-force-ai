@@ -44,8 +44,17 @@ try:
 except Exception:
     pass  # Running locally — API key loaded from .env above
 
+from auth import init_db, logout_user, render_login_portal
 from my_agent.agent import root_agent
-from my_agent.tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE
+from my_agent.tools import (
+    NOTES_DIR,
+    BIB_FILE,
+    DEADLINES_FILE,
+    CHATS_DB_FILE,
+    save_chat_session,
+    get_all_chat_sessions,
+    delete_chat_session,
+)
 
 # ── App-level constants ───────────────────────────────────────────────────────
 APP_NAME        = "research_app"
@@ -67,6 +76,19 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+# ── Authentication gate ───────────────────────────────────────────────────────
+init_db()
+if "auth_user" not in st.session_state:
+    render_login_portal()
+    st.stop()
+
+
+def _current_user_id() -> str:
+    auth_user = st.session_state.get("auth_user")
+    if auth_user and auth_user.get("username"):
+        return auth_user["username"]
+    return USER_ID
 
 # ── Custom CSS ────────────────────────────────────────────────────────────────
 st.markdown(
@@ -181,7 +203,7 @@ async def _stream(
     seen_agents: list[str] = []
 
     async for event in runner.run_async(
-        user_id=USER_ID,
+        user_id=_current_user_id(),
         session_id=session_id,
         new_message=content,
     ):
@@ -283,7 +305,7 @@ def _new_adk_session() -> str:
     _run_async(
         st.session_state.session_service.create_session(
             app_name=APP_NAME,
-            user_id=USER_ID,
+            user_id=_current_user_id(),
             session_id=sid,
         )
     )
@@ -299,17 +321,27 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []  # list of {"title": str, "messages": list}
+    try:
+        st.session_state.chat_history = get_all_chat_sessions()
+    except Exception:
+        st.session_state.chat_history = []
 
 
 def _archive_current_chat():
-    """Save current conversation to Recent Chats if it has messages."""
+    """Save current conversation to SQLite and update session state."""
     msgs = st.session_state.get("messages", [])
     if msgs:
         first_user = next((m["content"] for m in msgs if m["role"] == "user"), "Chat")
         title = (first_user[:34] + "…") if len(first_user) > 34 else first_user
-        st.session_state.chat_history.insert(0, {"title": title, "messages": list(msgs)})
-        st.session_state.chat_history = st.session_state.chat_history[:10]
+        chat_id = f"chat_{int(time.time() * 1000)}"
+        try:
+            save_chat_session(chat_id, title, list(msgs))
+            st.session_state.chat_history = get_all_chat_sessions()
+        except Exception:
+            st.session_state.chat_history.insert(
+                0, {"chat_id": chat_id, "title": title, "messages": list(msgs)}
+            )
+            st.session_state.chat_history = st.session_state.chat_history[:10]
 
 
 def _extract_uploaded_pdf_text(uploaded_file) -> str:
@@ -332,6 +364,19 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
+    # ── Signed-in user & Logout
+    _auth_user = st.session_state.get("auth_user", {})
+    _u_col, _out_col = st.columns([3, 1.4])
+    with _u_col:
+        st.markdown(f"**👤 {_auth_user.get('username', 'User')}**")
+        if _auth_user.get("email"):
+            st.caption(_auth_user["email"])
+    with _out_col:
+        if st.button("Logout", key="logout_btn", use_container_width=True):
+            logout_user()
+            st.rerun()
+
+    st.divider()
     # ── New Chat
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
         _archive_current_chat()
@@ -344,11 +389,19 @@ with st.sidebar:
     # ── Response mode
     response_mode = st.selectbox(
         "🎛️ Response Mode",
-        ["Balanced", "Deep Research (arXiv + PDF)", "Fast & Concise"],
+        [
+            "Balanced",
+            "Deep Research (arXiv + PDF)",
+            "Literature Review / Survey",
+            "Paper Comparison Table",
+            "Fast & Concise",
+        ],
         index=0,
         help=(
-            "Balanced: standard pipeline. "
-            "Deep Research: also extracts full PDF text for richer analysis. "
+            "Balanced: standard 5-agent pipeline.\n"
+            "Deep Research: extracts full PDF text for richer analysis.\n"
+            "Literature Review: synthesizes all papers into a publication-ready survey section.\n"
+            "Paper Comparison Table: formats outputs into an exhaustive side-by-side comparison matrix.\n"
             "Fast & Concise: short bullet-point answers."
         ),
     )
@@ -363,15 +416,25 @@ with st.sidebar:
 
     st.divider()
 
-    # ── Recent Chats
+    # ── Recent Chats (Persistent in SQLite)
     if st.session_state.chat_history:
         st.caption("💬 Recent Chats")
-        for idx, chat in enumerate(st.session_state.chat_history):
-            if st.button(chat["title"], key=f"hist_{idx}", use_container_width=True):
-                _archive_current_chat()
-                st.session_state.messages = list(chat["messages"])
-                st.session_state.chat_history.pop(idx)
-                st.rerun()
+        for idx, chat in enumerate(st.session_state.chat_history[:10]):
+            col_c1, col_c2 = st.columns([5, 1])
+            with col_c1:
+                if st.button(chat["title"], key=f"hist_{chat.get('chat_id', idx)}", use_container_width=True):
+                    _archive_current_chat()
+                    st.session_state.messages = list(chat["messages"])
+                    st.rerun()
+            with col_c2:
+                if st.button("🗑️", key=f"del_hist_{chat.get('chat_id', idx)}", help="Delete chat"):
+                    cid = chat.get("chat_id")
+                    if cid:
+                        delete_chat_session(cid)
+                    st.session_state.chat_history = [
+                        c for c in st.session_state.chat_history if c.get("chat_id") != cid
+                    ]
+                    st.rerun()
 
     # ── Saved Notes viewer
     saved_notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
@@ -482,13 +545,13 @@ if not st.session_state.messages:
     with q1:
         if st.button("🔍 Multi-agent reasoning papers", use_container_width=True):
             selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
+        if st.button("📊 Compare 2 papers on reasoning", use_container_width=True):
+            selected_quick_prompt = "Find 2 papers on multi-agent reasoning and generate a paper comparison table"
+    with q2:
+        if st.button("📝 Literature review on RAG", use_container_width=True):
+            selected_quick_prompt = "Find 2 recent papers on Retrieval-Augmented Generation (RAG) and write a literature review"
         if st.button("⚡ Transformer efficiency techniques", use_container_width=True):
             selected_quick_prompt = "Research transformer efficiency techniques and score each paper"
-    with q2:
-        if st.button("🎥 Diffusion video generation", use_container_width=True):
-            selected_quick_prompt = "Find 2 recent papers on diffusion models for video generation"
-        if st.button("🧬 Protein structure prediction", use_container_width=True):
-            selected_quick_prompt = "Find 2 papers on protein structure prediction methods"
     with q3:
         if st.button("💡 Explain Lenz's law simply", use_container_width=True):
             selected_quick_prompt = "Explain Lenz's law simply with an example"
@@ -527,6 +590,8 @@ if prompt:
     mode_prefix = {
         "Fast & Concise":           "[Respond concisely in 3-5 bullet points or a short paragraph] ",
         "Deep Research (arXiv + PDF)": "[Use the full research pipeline: search arXiv, extract PDF full text, analyze, critique, and summarize] ",
+        "Literature Review / Survey": "[Survey Mode: Synthesize all papers into a structured, publishable Literature Review / Related Work section with chronological and thematic analysis] ",
+        "Paper Comparison Table":     "[Comparison Mode: Output an exhaustive side-by-side Markdown comparison matrix table comparing each paper across Method, Dataset/Setup, Strengths, Limitations, and Overall Score] ",
     }.get(response_mode, "")
 
     agent_prompt = f"{agent_input_prefix}{mode_prefix}{prompt}"

@@ -70,6 +70,13 @@ root_agent = Agent(
         "6. Delegate to `summarizer_agent` with all notes for the executive summary.\n"
         "7. Present: saved files, the executive summary, top-rated papers, any deadlines.\n\n"
 
+        "━━━ RESEARCH MODES & COMPARISONS ━━━\n"
+        "• If the user asks for a 'Comparison Table' or [Comparison Mode]: ensure the "
+        "  summarizer_agent outputs a structured Markdown table comparing the papers across: "
+        "  | Paper | Method / Architecture | Dataset / Setup | Key Strengths | Limitations | Overall Score |\n"
+        "• If the user asks for a 'Literature Review' or 'Survey' or [Survey Mode]: ensure the "
+        "  summarizer_agent writes a formal, publishable Literature Review / Related Work section "
+        "  synthesizing the papers chronologically and thematically with in-text citations.\n\n"
         "━━━ UPLOADED PAPER ━━━\n"
         "If the user's message starts with [Uploaded paper text]:, treat the included "
         "text as the full content of a paper. Skip fetching from arXiv and pass the text "

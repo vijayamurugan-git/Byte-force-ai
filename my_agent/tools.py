@@ -4,7 +4,9 @@ import datetime
 import io
 import json
 import re
+import sqlite3
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -16,9 +18,73 @@ BASE_DIR       = _MY_AGENT_DIR.parent / "research_outputs"
 NOTES_DIR      = BASE_DIR / "notes"
 BIB_FILE       = BASE_DIR / "references.bib"
 DEADLINES_FILE = BASE_DIR / "deadlines.md"
+CHATS_DB_FILE  = BASE_DIR / "chats.db"
 
 # Ensure output directories exist at import time
 NOTES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# SQLite Chat Persistence
+# ---------------------------------------------------------------------------
+
+def init_chat_db():
+    """Initializes the SQLite database table for persistent chat sessions."""
+    with sqlite3.connect(CHATS_DB_FILE) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chats (
+                chat_id TEXT PRIMARY KEY,
+                title TEXT,
+                messages_json TEXT,
+                updated_at REAL
+            )
+            """
+        )
+        conn.commit()
+
+
+def save_chat_session(chat_id: str, title: str, messages: list[dict]):
+    """Saves or updates a chat conversation in SQLite."""
+    init_chat_db()
+    with sqlite3.connect(CHATS_DB_FILE) as conn:
+        conn.execute(
+            """
+            INSERT INTO chats (chat_id, title, messages_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(chat_id) DO UPDATE SET
+                title = excluded.title,
+                messages_json = excluded.messages_json,
+                updated_at = excluded.updated_at
+            """,
+            (chat_id, title, json.dumps(messages), time.time()),
+        )
+        conn.commit()
+
+
+def get_all_chat_sessions() -> list[dict]:
+    """Retrieves all saved chat sessions ordered by newest first."""
+    init_chat_db()
+    with sqlite3.connect(CHATS_DB_FILE) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT chat_id, title, messages_json FROM chats ORDER BY updated_at DESC LIMIT 20")
+        rows = cursor.fetchall()
+        result = []
+        for cid, title, msgs_json in rows:
+            try:
+                msgs = json.loads(msgs_json)
+            except Exception:
+                msgs = []
+            result.append({"chat_id": cid, "title": title, "messages": msgs})
+        return result
+
+
+def delete_chat_session(chat_id: str):
+    """Deletes a chat session from SQLite."""
+    init_chat_db()
+    with sqlite3.connect(CHATS_DB_FILE) as conn:
+        conn.execute("DELETE FROM chats WHERE chat_id = ?", (chat_id,))
+        conn.commit()
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 ARXIV_CACHE_TTL = 3600.0  # 1 hour
@@ -116,6 +182,99 @@ def extract_pdf_text(pdf_url: str, max_chars: int = 4000) -> str:
         return full_text[:max_chars].strip()
     except Exception as exc:
         return f"[PDF extraction failed: {exc}]"
+
+
+# ---------------------------------------------------------------------------
+# Extra Research Source Tools (Wikipedia & Semantic Scholar)
+# ---------------------------------------------------------------------------
+
+def search_wikipedia(query: str, max_chars: int = 1500) -> str:
+    """Searches Wikipedia for an overview/summary of a concept or topic.
+
+    Args:
+        query: Concept, keyword, or topic name to search.
+        max_chars: Max characters to return.
+
+    Returns:
+        Summary text from Wikipedia, or a notice if not found.
+    """
+    try:
+        encoded_query = urllib.parse.quote(query.strip())
+        search_url = (
+            f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded_query}&utf8=&format=json"
+        )
+        req = urllib.request.Request(
+            search_url,
+            headers={"User-Agent": "ResearchAssistantBot/1.0 (academic research)"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        search_results = data.get("query", {}).get("search", [])
+        if not search_results:
+            return f"No Wikipedia article found for '{query}'."
+
+        first_title = search_results[0]["title"]
+        encoded_title = urllib.parse.quote(first_title)
+        summary_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{encoded_title}"
+        summary_req = urllib.request.Request(
+            summary_url,
+            headers={"User-Agent": "ResearchAssistantBot/1.0 (academic research)"},
+        )
+        with urllib.request.urlopen(summary_req, timeout=10) as s_resp:
+            s_data = json.loads(s_resp.read().decode("utf-8"))
+
+        title = s_data.get("title", first_title)
+        extract = s_data.get("extract", "")
+        url = s_data.get("content_urls", {}).get("desktop", {}).get("page", "")
+        return f"### Wikipedia: {title}\n{extract}\n\n[Read more on Wikipedia]({url})"[:max_chars]
+    except Exception as exc:
+        return f"[Wikipedia search failed: {exc}]"
+
+
+def search_semantic_scholar(query: str, limit: int = 2) -> list[dict]:
+    """Searches Semantic Scholar for published papers, citation counts, and abstracts.
+
+    Args:
+        query: Search keywords or topic.
+        limit: Number of papers to return (1–3).
+
+    Returns:
+        List of dicts with title, authors, year, citationCount, abstract, url.
+    """
+    try:
+        capped_limit = min(limit, 3)
+        encoded_query = urllib.parse.quote(query.strip())
+        url = (
+            f"https://api.semanticscholar.org/graph/v1/paper/search?query={encoded_query}"
+            f"&limit={capped_limit}&fields=title,authors,year,citationCount,abstract,url"
+        )
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "ResearchAssistantBot/1.0 (academic research)"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        papers = []
+        for item in data.get("data", []):
+            authors = [a.get("name", "") for a in item.get("authors", [])[:4]]
+            abstract = item.get("abstract") or ""
+            if len(abstract) > 500:
+                abstract = abstract[:500].rsplit(" ", 1)[0] + "…"
+            papers.append(
+                {
+                    "title": item.get("title", ""),
+                    "authors": authors,
+                    "year": item.get("year", ""),
+                    "citations": item.get("citationCount", 0),
+                    "abstract": abstract,
+                    "url": item.get("url", ""),
+                }
+            )
+        return papers
+    except Exception as exc:
+        return [{"error": f"Semantic Scholar search failed: {exc}"}]
 
 
 # ---------------------------------------------------------------------------
