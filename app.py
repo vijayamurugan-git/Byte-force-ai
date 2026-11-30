@@ -35,14 +35,62 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-# ── Load API key ──────────────────────────────────────────────────────────────
+# ── Load API key(s) ───────────────────────────────────────────────────────────
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
-try:
-    if not st.session_state.get("_custom_api_key") and "GEMINI_API_KEY" in st.secrets:
-        os.environ["GEMINI_API_KEY"] = str(st.secrets["GEMINI_API_KEY"]).strip()
-except Exception:
-    pass  # Running locally — API key loaded from .env above
+
+
+def _parse_api_keys(raw) -> list[str]:
+    """Parse a comma/newline-separated string or list into unique non-empty keys."""
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple)):
+        items = [str(x).strip() for x in raw]
+    else:
+        items = [part.strip() for chunk in str(raw).splitlines() for part in chunk.split(",")]
+    seen: set[str] = set()
+    keys: list[str] = []
+    for k in items:
+        if k and k not in seen:
+            seen.add(k)
+            keys.append(k)
+    return keys
+
+
+def _get_configured_api_keys() -> list[str]:
+    """Return all configured Gemini API keys (custom sidebar keys take priority)."""
+    custom = st.session_state.get("_custom_api_keys")
+    if custom:
+        return list(custom)
+
+    keys: list[str] = []
+    try:
+        for secret_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+            if secret_name in st.secrets:
+                keys.extend(_parse_api_keys(st.secrets[secret_name]))
+    except Exception:
+        pass  # Running locally — API key(s) loaded from .env below
+
+    for env_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+        keys.extend(_parse_api_keys(os.environ.get(env_name)))
+
+    return _parse_api_keys(keys)
+
+
+def _apply_api_key(key: str) -> None:
+    """Activate a Gemini API key and reset cached runners if it changed."""
+    if not key:
+        return
+    if os.environ.get("GEMINI_API_KEY") != key or os.environ.get("GOOGLE_API_KEY") != key:
+        os.environ["GEMINI_API_KEY"] = key
+        os.environ["GOOGLE_API_KEY"] = key
+        st.session_state.pop("runners", None)
+
+
+_initial_keys = _get_configured_api_keys()
+if _initial_keys:
+    _active_idx = st.session_state.get("_active_key_idx", 0) % len(_initial_keys)
+    _apply_api_key(_initial_keys[_active_idx])
 
 from auth import init_db, logout_user, render_login_portal
 from my_agent.tools import (
@@ -257,53 +305,98 @@ def run_agent(
     timeout: float = DEFAULT_TIMEOUT,
     models: list[str] | None = None,
 ) -> str:
+    api_keys = _get_configured_api_keys() or [os.environ.get("GEMINI_API_KEY", "")]
+    start_idx = st.session_state.get("_active_key_idx", 0) % len(api_keys)
+    ordered_indices = [(start_idx + offset) % len(api_keys) for offset in range(len(api_keys))]
+
     last_err = None
-    for model in (models or FALLBACK_MODELS):
-        for attempt in range(MAX_RETRIES):
-            try:
-                return _run_async(
-                    asyncio.wait_for(
-                        _stream(
-                            model,
-                            st.session_state.session_id,
-                            prompt,
-                            placeholder,
-                            pipeline_status,
-                        ),
-                        timeout=timeout,
+    for key_pos, key_idx in enumerate(ordered_indices):
+        _apply_api_key(api_keys[key_idx])
+        st.session_state["_active_key_idx"] = key_idx
+        has_more_keys = key_pos < len(ordered_indices) - 1
+
+        for model in (models or FALLBACK_MODELS):
+            for attempt in range(MAX_RETRIES):
+                try:
+                    return _run_async(
+                        asyncio.wait_for(
+                            _stream(
+                                model,
+                                st.session_state.session_id,
+                                prompt,
+                                placeholder,
+                                pipeline_status,
+                            ),
+                            timeout=timeout,
+                        )
                     )
+                except Exception as e:
+                    last_err = e
+                    err_str = str(e)
+                    is_auth_err = any(
+                        tok in err_str
+                        for tok in (
+                            "401",
+                            "403",
+                            "UNAUTHENTICATED",
+                            "PERMISSION_DENIED",
+                            "CONSUMER_SUSPENDED",
+                            "ACCOUNT_STATE_INVALID",
+                            "API_KEY_INVALID",
+                        )
+                    )
+                    is_503 = "503" in err_str or "UNAVAILABLE" in err_str
+                    is_429 = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str
+                    is_404 = "404" in err_str or "NOT_FOUND" in err_str
+
+                    if is_auth_err:
+                        # Auth/project errors apply to the whole key — skip remaining models on this key
+                        break
+
+                    if is_404:
+                        placeholder.caption(f"⚠️ `{model}` not available, trying next model…")
+                        break
+
+                    if is_429:
+                        placeholder.caption(f"⏳ `{model}` rate-limited (429), switching…")
+                        break
+
+                    if is_503 and attempt < MAX_RETRIES - 1:
+                        delay = RETRY_BASE_DELAY * (2 ** attempt)
+                        placeholder.caption(
+                            f"⏳ `{model}` is busy (503). Retrying in {delay:.0f}s "
+                            f"(attempt {attempt + 2}/{MAX_RETRIES})…"
+                        )
+                        time.sleep(delay)
+                        continue
+
+                    placeholder.caption(f"⚠️ `{model}` failed, trying next model…")
+                    break
+
+            # If key itself failed auth, stop trying other models on this key
+            if last_err is not None and any(
+                tok in str(last_err)
+                for tok in (
+                    "401",
+                    "403",
+                    "UNAUTHENTICATED",
+                    "PERMISSION_DENIED",
+                    "CONSUMER_SUSPENDED",
+                    "ACCOUNT_STATE_INVALID",
+                    "API_KEY_INVALID",
                 )
-            except Exception as e:
-                last_err = e
-                err_str = str(e)
-                is_503 = "503" in err_str or "UNAVAILABLE" in err_str
-                is_429 = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str
-                is_404 = "404" in err_str or "NOT_FOUND" in err_str
-
-                if is_404:
-                    placeholder.caption(f"⚠️ `{model}` not available, trying next model…")
-                    break
-
-                if is_429:
-                    placeholder.caption(f"⏳ `{model}` rate-limited (429), switching model…")
-                    break
-
-                if is_503 and attempt < MAX_RETRIES - 1:
-                    delay = RETRY_BASE_DELAY * (2 ** attempt)
-                    placeholder.caption(
-                        f"⏳ `{model}` is busy (503). Retrying in {delay:.0f}s "
-                        f"(attempt {attempt + 2}/{MAX_RETRIES})…"
-                    )
-                    time.sleep(delay)
-                    continue
-
-                placeholder.caption(f"⚠️ `{model}` failed, trying next model…")
+            ):
                 break
+
+        if has_more_keys:
+            placeholder.caption(
+                f"🔄 Rotating to backup API key ({key_pos + 2}/{len(api_keys)})…"
+            )
 
     # Guard: last_err could theoretically be None if all models silently skipped
     if last_err is not None:
         raise last_err
-    raise RuntimeError("All fallback models failed with no recorded error.")
+    raise RuntimeError("All fallback models and API keys failed with no recorded error.")
 
 
 # ── Session init ──────────────────────────────────────────────────────────────
@@ -481,19 +574,24 @@ with st.sidebar:
     # ── Settings
     with st.expander("⚙️ Settings", expanded=False):
         user_api_key = st.text_input(
-            "Gemini API Key",
+            "Gemini API Key(s)",
             type="password",
-            placeholder="AIza...",
-            help="Optional: use your own Google AI Studio key.",
+            placeholder="AIza..., AIza...",
+            help="Optional: enter one key or multiple comma-separated keys from different Google accounts.",
         )
         if user_api_key:
-            cleaned_key = user_api_key.strip()
-            os.environ["GOOGLE_API_KEY"] = cleaned_key
-            os.environ["GEMINI_API_KEY"] = cleaned_key
-            if st.session_state.get("_custom_api_key") != cleaned_key:
-                st.session_state["_custom_api_key"] = cleaned_key
-                st.session_state.pop("runners", None)
-            st.caption("✅ Custom key active")
+            parsed_keys = _parse_api_keys(user_api_key)
+            if parsed_keys:
+                if st.session_state.get("_custom_api_keys") != parsed_keys:
+                    st.session_state["_custom_api_keys"] = parsed_keys
+                    st.session_state["_active_key_idx"] = 0
+                    _apply_api_key(parsed_keys[0])
+                st.caption(f"✅ {len(parsed_keys)} custom key(s) active")
+        else:
+            st.session_state.pop("_custom_api_keys", None)
+            avail_keys = _get_configured_api_keys()
+            if len(avail_keys) > 1:
+                st.caption(f"🔑 {len(avail_keys)} fallback keys loaded")
 
         agent_timeout = st.slider(
             "⏱️ Request timeout (s)",
