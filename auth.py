@@ -154,26 +154,78 @@ def render_login_portal() -> None:
     st.markdown(
         """
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+        html, body, [class*="css"] {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #F8FAFC;
+        }
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            background-color: #0B0F19 !important;
+            background-image:
+                radial-gradient(circle at 20% 5%, rgba(99, 102, 241, 0.16) 0%, transparent 45%),
+                radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.10) 0%, transparent 40%) !important;
+        }
         .login-hero {
-            background: linear-gradient(135deg, rgba(108, 99, 255, 0.2) 0%, rgba(0, 191, 165, 0.16) 100%);
-            border: 1px solid rgba(108, 99, 255, 0.35);
-            border-radius: 16px;
-            padding: 1.5rem 1.8rem;
-            margin-bottom: 1.4rem;
+            position: relative;
+            overflow: hidden;
+            background: rgba(22, 27, 42, 0.75);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 18px;
+            padding: 1.65rem 1.85rem;
+            margin-bottom: 1.25rem;
             text-align: center;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+        .login-kicker {
+            display: inline-block;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #38BDF8;
+            background: rgba(56, 189, 248, 0.10);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            border-radius: 999px;
+            padding: 0.18rem 0.65rem;
+            margin-bottom: 0.55rem;
         }
         .login-title {
-            font-size: 1.9rem;
-            font-weight: 700;
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 1.85rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
             margin: 0 0 0.35rem 0;
-            background: linear-gradient(90deg, #8B85FF, #00E5C3);
+            background: linear-gradient(135deg, #F8FAFC 15%, #A5B4FC 55%, #38BDF8 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
         .login-sub {
-            font-size: 0.95rem;
-            opacity: 0.85;
+            font-size: 0.92rem;
+            color: #94A3B8 !important;
             margin: 0;
+        }
+        [data-testid="stForm"] {
+            background: rgba(22, 27, 42, 0.75) !important;
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            border-radius: 16px !important;
+            padding: 1.25rem !important;
+        }
+        [data-testid="stTextInput"] input {
+            background: rgba(15, 23, 42, 0.8) !important;
+            border-color: rgba(255, 255, 255, 0.10) !important;
+            color: #F8FAFC !important;
+            border-radius: 10px !important;
+        }
+        [data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] {
+            background: linear-gradient(135deg, #6366F1 0%, #38BDF8 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 11px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 8px 22px rgba(99, 102, 241, 0.35) !important;
         }
         </style>
         """,
@@ -185,8 +237,9 @@ def render_login_portal() -> None:
         st.markdown(
             """
             <div class="login-hero">
-                <div class="login-title">🔬 Multi-Agent Research Studio</div>
-                <p class="login-sub">Sign in to access your AI research workspace</p>
+                <div class="login-kicker">✦ Autonomous Research Workspace</div>
+                <div class="login-title">Multi-Agent Research Studio</div>
+                <p class="login-sub">Sign in to access your AI research pipeline</p>
             </div>
             """,
             unsafe_allow_html=True,
