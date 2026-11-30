@@ -1045,9 +1045,14 @@ def _render_message(content: str):
                     key=f"dl_{pdf_path.name}_{abs(hash(content))}",
                 )
                 with st.expander(f"👁️ Preview PDF ({pdf_path.name})", expanded=True):
+                    rendered_native = False
                     if hasattr(st, "pdf"):
-                        st.pdf(pdf_bytes)
-                    else:
+                        try:
+                            st.pdf(pdf_bytes)
+                            rendered_native = True
+                        except Exception:
+                            rendered_native = False
+                    if not rendered_native:
                         b64_pdf = _base64.b64encode(pdf_bytes).decode("utf-8")
                         st.markdown(
                             f'<iframe src="data:application/pdf;base64,{b64_pdf}" '
