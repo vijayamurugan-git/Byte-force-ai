@@ -42,15 +42,18 @@ load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
 
 try:
-    for _digest_var in (
+    for _secret_var in (
         "DIGEST_SMTP_HOST",
         "DIGEST_SMTP_PORT",
         "DIGEST_FROM_EMAIL",
         "DIGEST_EMAIL_PASSWORD",
         "DIGEST_TO_EMAIL",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_IMAGE_MODEL",
     ):
-        if _digest_var in st.secrets and not os.environ.get(_digest_var):
-            os.environ[_digest_var] = str(st.secrets[_digest_var])
+        if _secret_var in st.secrets and not os.environ.get(_secret_var):
+            os.environ[_secret_var] = str(st.secrets[_secret_var])
 except Exception:
     pass
 

@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -679,21 +680,125 @@ def answer_question_about_paper(question: str, paper_text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Image Generation tool (Gemini Imagen via google-genai)
+# Image Generation tool (Cloudflare Workers AI)
 # ---------------------------------------------------------------------------
+
+def _resolve_cloudflare_account_id(api_token: str) -> str:
+    """Return CLOUDFLARE_ACCOUNT_ID from env or auto-discover it via Cloudflare API."""
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    if account_id:
+        return account_id
+
+    req = urllib.request.Request(
+        "https://api.cloudflare.com/client/v4/accounts?per_page=1",
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "User-Agent": "ResearchBot/2.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    accounts = data.get("result") or []
+    if accounts and accounts[0].get("id"):
+        account_id = str(accounts[0]["id"]).strip()
+        os.environ["CLOUDFLARE_ACCOUNT_ID"] = account_id
+        return account_id
+    return ""
+
 
 def generate_research_image(
     prompt: str,
     style: str = "scientific diagram",
     aspect_ratio: str = "1:1",
 ) -> str:
-    """Placeholder for image generation.
+    """Generates an image from a text prompt using Cloudflare Workers AI and saves it locally.
 
-    In the current environment the Gemini Imagen model is unavailable (Enterprise
-    mode required). To keep the UI functional we return a clear token that the
-    app can display as a warning.
+    Requires CLOUDFLARE_API_TOKEN in the environment (or Streamlit Secrets).
+    CLOUDFLARE_ACCOUNT_ID is optional — if omitted, it is auto-discovered from
+    the Cloudflare API when the token has Account read access. Optionally set
+    CLOUDFLARE_IMAGE_MODEL (defaults to '@cf/black-forest-labs/flux-1-schnell').
+
+    Args:
+        prompt: Detailed description of the image to generate.
+        style: Visual style hint, e.g. 'scientific diagram', 'flowchart',
+               'concept art', 'infographic', 'realistic'.
+        aspect_ratio: Hint for framing, e.g. '1:1', '4:3', '16:9'.
+
+    Returns:
+        A string with either:
+          - "IMAGE_SAVED:<absolute_path>" when generation succeeds, or
+          - An error message string starting with "[Image generation".
     """
-    return (
-        "[Image generation unavailable: Image generation requires Gemini Enterprise mode, "
-        "which is not enabled in this environment.]"
+    api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    if not api_token:
+        return (
+            "[Image generation unavailable: Set CLOUDFLARE_API_TOKEN "
+            "in .env or Streamlit Secrets.]"
+        )
+
+    try:
+        account_id = _resolve_cloudflare_account_id(api_token)
+    except Exception as exc:
+        return (
+            f"[Image generation unavailable: Could not auto-detect CLOUDFLARE_ACCOUNT_ID ({exc}). "
+            "Copy your Account ID from the Cloudflare dashboard URL (dash.cloudflare.com/<ACCOUNT_ID>) "
+            "and set CLOUDFLARE_ACCOUNT_ID in .env or Streamlit Secrets.]"
+        )
+
+    if not account_id:
+        return (
+            "[Image generation unavailable: No Cloudflare account found for this token. "
+            "Copy your Account ID from dash.cloudflare.com/<ACCOUNT_ID> and set CLOUDFLARE_ACCOUNT_ID.]"
+        )
+
+    model = os.environ.get(
+        "CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"
+    ).strip()
+    full_prompt = f"{style.strip().rstrip('.')}: {prompt.strip()}"
+    if aspect_ratio and aspect_ratio != "1:1":
+        full_prompt = f"{full_prompt} ({aspect_ratio} aspect ratio)"
+
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
+    payload = json.dumps({"prompt": full_prompt, "steps": 4}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/json",
+            "User-Agent": "ResearchBot/2.0",
+        },
+        method="POST",
     )
+
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            content_type = resp.headers.get("Content-Type", "")
+            raw = resp.read()
+
+        if "application/json" in content_type:
+            data = json.loads(raw.decode("utf-8"))
+            if not data.get("success", True):
+                errors = data.get("errors") or data
+                return f"[Image generation failed: {errors}]"
+            b64_img = (data.get("result") or {}).get("image", "")
+            if not b64_img:
+                return "[Image generation failed: No image returned by Cloudflare Workers AI.]"
+            image_bytes = base64.b64decode(b64_img)
+        else:
+            image_bytes = raw
+
+        if not image_bytes:
+            return "[Image generation failed: Empty image response.]"
+
+        timestamp = int(time.time())
+        safe_name = re.sub(r"[^\w\-]", "_", prompt[:40]).strip("_") or "image"
+        img_path = IMAGES_DIR / f"{timestamp}_{safe_name}.png"
+        img_path.write_bytes(image_bytes)
+        return f"IMAGE_SAVED:{img_path}"
+
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+        return f"[Image generation failed (HTTP {exc.code}): {err_body}]"
+    except Exception as exc:
+        return f"[Image generation failed: {exc}]"
