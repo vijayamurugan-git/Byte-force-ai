@@ -57,33 +57,63 @@ def _parse_api_keys(raw) -> list[str]:
     return keys
 
 
+def _is_openrouter_key(key: str) -> bool:
+    """Return True when the key is an OpenRouter key (sk-or-...)."""
+    return key.startswith("sk-or-")
+
+
 def _get_configured_api_keys() -> list[str]:
-    """Return all configured Gemini API keys (custom sidebar keys take priority)."""
+    """Return all configured Gemini or OpenRouter API keys (custom sidebar keys take priority)."""
     custom = st.session_state.get("_custom_api_keys")
     if custom:
         return list(custom)
 
     keys: list[str] = []
     try:
-        for secret_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+        for secret_name in (
+            "OPENROUTER_API_KEYS",
+            "OPENROUTER_API_KEY",
+            "GEMINI_API_KEYS",
+            "GEMINI_API_KEY",
+        ):
             if secret_name in st.secrets:
                 keys.extend(_parse_api_keys(st.secrets[secret_name]))
     except Exception:
         pass  # Running locally — API key(s) loaded from .env below
 
-    for env_name in ("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+    for env_name in (
+        "OPENROUTER_API_KEYS",
+        "OPENROUTER_API_KEY",
+        "GEMINI_API_KEYS",
+        "GEMINI_API_KEY",
+    ):
         keys.extend(_parse_api_keys(os.environ.get(env_name)))
 
     return _parse_api_keys(keys)
 
 
 def _apply_api_key(key: str) -> None:
-    """Activate a Gemini API key and reset cached runners if it changed."""
+    """Activate a Gemini or OpenRouter API key and reset cached runners if changed."""
     if not key:
         return
-    if os.environ.get("GEMINI_API_KEY") != key or os.environ.get("GOOGLE_API_KEY") != key:
+    if _is_openrouter_key(key):
+        changed = (
+            os.environ.get("OPENROUTER_API_KEY") != key
+            or st.session_state.get("_active_provider") != "openrouter"
+        )
+        os.environ["OPENROUTER_API_KEY"] = key
+        st.session_state["_active_provider"] = "openrouter"
+    else:
+        changed = (
+            os.environ.get("GEMINI_API_KEY") != key
+            or os.environ.get("GOOGLE_API_KEY") != key
+            or st.session_state.get("_active_provider") != "gemini"
+        )
         os.environ["GEMINI_API_KEY"] = key
         os.environ["GOOGLE_API_KEY"] = key
+        st.session_state["_active_provider"] = "gemini"
+
+    if changed:
         st.session_state.pop("runners", None)
 
 
@@ -110,6 +140,11 @@ FALLBACK_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.5-flash",
     "gemini-3.6-flash",
+]
+OPENROUTER_FALLBACK_MODELS = [
+    "openrouter/google/gemini-2.5-flash",
+    "openrouter/google/gemini-2.0-flash-001",
+    "openrouter/meta-llama/llama-3.3-70b-instruct:free",
 ]
 MAX_RETRIES      = 1
 RETRY_BASE_DELAY = 1.0
@@ -234,15 +269,29 @@ def _get_root_agent():
 
 def get_runner(model_name: str) -> Runner:
     runners = st.session_state.setdefault("runners", {})
-    if model_name not in runners:
+    provider = st.session_state.get("_active_provider", "gemini")
+    cache_key = f"{provider}:{model_name}"
+    if cache_key not in runners:
         agent_copy = copy.deepcopy(_get_root_agent())
-        agent_copy.model = model_name
-        runners[model_name] = Runner(
+        if provider == "openrouter":
+            from google.adk.models.lite_llm import LiteLlm
+
+            or_model = (
+                model_name
+                if model_name.startswith("openrouter/")
+                else OPENROUTER_FALLBACK_MODELS[0]
+            )
+            agent_copy.model = LiteLlm(model=or_model)
+            for sub in agent_copy.sub_agents:
+                sub.model = LiteLlm(model=or_model)
+        else:
+            agent_copy.model = model_name
+        runners[cache_key] = Runner(
             agent=agent_copy,
             app_name=APP_NAME,
             session_service=st.session_state.session_service,
         )
-    return runners[model_name]
+    return runners[cache_key]
 
 
 # ── Streaming runner ──────────────────────────────────────────────────────────
@@ -505,9 +554,15 @@ with st.sidebar:
     )
 
     # ── Model selector
+    _is_or = st.session_state.get("_active_provider") == "openrouter"
+    _model_options = (
+        ["Auto (fallback chain)"] + OPENROUTER_FALLBACK_MODELS
+        if _is_or
+        else ["Auto (fallback chain)"] + FALLBACK_MODELS
+    )
     selected_model_override = st.selectbox(
         "🤖 Preferred Model",
-        ["Auto (fallback chain)", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"],
+        _model_options,
         index=0,
         help="Pick a specific model or let the app auto-fallback on errors.",
     )
@@ -574,10 +629,10 @@ with st.sidebar:
     # ── Settings
     with st.expander("⚙️ Settings", expanded=False):
         user_api_key = st.text_input(
-            "Gemini API Key(s)",
+            "API Key(s) — Gemini or OpenRouter",
             type="password",
-            placeholder="AIza..., AIza...",
-            help="Optional: enter one key or multiple comma-separated keys from different Google accounts.",
+            placeholder="AIza... or sk-or-v1-...",
+            help="Optional: enter one or more comma-separated Gemini (AIza...) or OpenRouter (sk-or-v1-...) keys.",
         )
         if user_api_key:
             parsed_keys = _parse_api_keys(user_api_key)
@@ -701,10 +756,15 @@ if prompt:
     agent_prompt = f"{agent_input_prefix}{mode_prefix}{prompt}"
 
     # Apply user model override
-    effective_fallback = FALLBACK_MODELS
+    base_fallback = (
+        OPENROUTER_FALLBACK_MODELS
+        if st.session_state.get("_active_provider") == "openrouter"
+        else FALLBACK_MODELS
+    )
+    effective_fallback = base_fallback
     if selected_model_override != "Auto (fallback chain)":
         effective_fallback = [selected_model_override] + [
-            m for m in FALLBACK_MODELS if m != selected_model_override
+            m for m in base_fallback if m != selected_model_override
         ]
 
     with st.chat_message("assistant", avatar="🤖"):

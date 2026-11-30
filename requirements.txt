@@ -1,5 +1,6 @@
 streamlit
 google-adk
+litellm
 arxiv
 python-dotenv
 certifi
