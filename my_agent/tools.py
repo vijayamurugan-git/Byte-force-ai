@@ -397,3 +397,278 @@ def export_notes_to_json() -> str:
         json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     return f"✅ Exported {len(notes)} notes → {export_path}"
+
+
+# ---------------------------------------------------------------------------
+# Web Search tool (DuckDuckGo HTML scrape — no API key needed)
+# ---------------------------------------------------------------------------
+
+def web_search(query: str, max_results: int = 5) -> list[dict]:
+    """Searches the web (DuckDuckGo) for blogs, news, and non-arXiv content.
+
+    Args:
+        query: Search keywords or topic.
+        max_results: Number of results to return (1–8).
+
+    Returns:
+        List of dicts with title, url, and snippet.
+    """
+    try:
+        capped = min(max_results, 8)
+        encoded = urllib.parse.quote(query.strip())
+        url = f"https://html.duckduckgo.com/html/?q={encoded}"
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (ResearchBot/2.0; academic use)"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+
+        # Parse result blocks with simple regex
+        titles   = re.findall(r'class="result__a"[^>]*>(.*?)</a>', html)
+        snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</span>', html, re.DOTALL)
+        raw_urls = re.findall(r'class="result__url"[^>]*>(.*?)</a>', html)
+
+        results = []
+        for i in range(min(capped, len(titles))):
+            title   = re.sub(r"<[^>]+>", "", titles[i]).strip()
+            snippet = re.sub(r"<[^>]+>", "", snippets[i] if i < len(snippets) else "").strip()
+            link    = raw_urls[i].strip() if i < len(raw_urls) else ""
+            if title:
+                results.append({"title": title, "url": link, "snippet": snippet})
+        return results if results else [{"title": "No results", "url": "", "snippet": "Try a different query."}]
+    except Exception as exc:
+        return [{"error": f"Web search failed: {exc}"}]
+
+
+# ---------------------------------------------------------------------------
+# Reproducibility tool — find GitHub repo for a paper
+# ---------------------------------------------------------------------------
+
+def find_github_repo(paper_title: str, authors: str = "") -> dict:
+    """Searches GitHub and Papers With Code for the official repo of a paper.
+
+    Args:
+        paper_title: Title of the paper.
+        authors: Comma-separated author names (optional, improves precision).
+
+    Returns:
+        Dict with repo_url, stars, description, has_readme, has_requirements.
+    """
+    try:
+        # Search Papers With Code API first
+        encoded = urllib.parse.quote(paper_title.strip()[:100])
+        pwc_url = f"https://paperswithcode.com/api/v1/search/?q={encoded}&items_per_page=1"
+        req = urllib.request.Request(
+            pwc_url,
+            headers={"User-Agent": "ResearchBot/2.0 (academic use)"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        results = data.get("results", [])
+        if results:
+            paper = results[0]
+            repos = paper.get("repositories", [])
+            if repos:
+                repo = repos[0]
+                return {
+                    "repo_url": repo.get("url", ""),
+                    "stars": repo.get("stars", 0),
+                    "description": repo.get("description", ""),
+                    "framework": repo.get("framework", ""),
+                    "source": "Papers With Code",
+                    "is_official": repo.get("is_official", False),
+                }
+
+        # Fallback: GitHub code search
+        gh_query = urllib.parse.quote(f"{paper_title[:60]} in:readme")
+        gh_url = f"https://api.github.com/search/repositories?q={gh_query}&sort=stars&per_page=1"
+        gh_req = urllib.request.Request(
+            gh_url,
+            headers={
+                "User-Agent": "ResearchBot/2.0",
+                "Accept": "application/vnd.github+json",
+            },
+        )
+        with urllib.request.urlopen(gh_req, timeout=10) as resp:
+            gh_data = json.loads(resp.read().decode("utf-8"))
+
+        items = gh_data.get("items", [])
+        if items:
+            item = items[0]
+            return {
+                "repo_url": item.get("html_url", ""),
+                "stars": item.get("stargazers_count", 0),
+                "description": item.get("description", ""),
+                "framework": "",
+                "source": "GitHub search",
+                "is_official": False,
+            }
+
+        return {"repo_url": "Not found", "stars": 0, "description": "No public repository found for this paper.", "source": "none"}
+    except Exception as exc:
+        return {"error": f"Repo search failed: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# LaTeX export tool
+# ---------------------------------------------------------------------------
+
+def export_to_latex(
+    title: str,
+    authors: str,
+    markdown_content: str,
+    bib_key: str = "",
+) -> str:
+    """Converts a Markdown research note into a LaTeX article fragment.
+
+    Args:
+        title: Paper title.
+        authors: Comma-separated author names.
+        markdown_content: The full Markdown note text.
+        bib_key: BibTeX citation key (optional).
+
+    Returns:
+        Path to the saved .tex file.
+    """
+    LATEX_DIR = BASE_DIR / "latex_exports"
+    LATEX_DIR.mkdir(parents=True, exist_ok=True)
+
+    safe_title = re.sub(r"[^\w\-_ ]", "_", title)[:50].strip()
+    tex_path = LATEX_DIR / f"{safe_title}.tex"
+
+    # Convert basic Markdown → LaTeX
+    def md_to_latex(text: str) -> str:
+        # Headers
+        text = re.sub(r"^## (.+)$",   r"\\subsection{\1}", text, flags=re.MULTILINE)
+        text = re.sub(r"^### (.+)$",  r"\\subsubsection{\1}", text, flags=re.MULTILINE)
+        text = re.sub(r"^# (.+)$",    r"\\section{\1}", text, flags=re.MULTILINE)
+        # Bold / italic
+        text = re.sub(r"\*\*(.+?)\*\*", r"\\textbf{\1}", text)
+        text = re.sub(r"\*(.+?)\*",      r"\\textit{\1}", text)
+        # Bullet lists
+        lines = text.split("\n")
+        out, in_list = [], False
+        for line in lines:
+            if re.match(r"^[-•] (.+)", line):
+                if not in_list:
+                    out.append("\\begin{itemize}")
+                    in_list = True
+                out.append("  \\item " + re.sub(r"^[-•] ", "", line))
+            else:
+                if in_list:
+                    out.append("\\end{itemize}")
+                    in_list = False
+                out.append(line)
+        if in_list:
+            out.append("\\end{itemize}")
+        return "\n".join(out)
+
+    body = md_to_latex(markdown_content)
+
+    latex = rf"""\documentclass{{article}}
+\usepackage[utf8]{{inputenc}}
+\usepackage{{hyperref}}
+\usepackage{{enumitem}}
+\usepackage{{geometry}}
+\geometry{{margin=1in}}
+
+\title{{{title}}}
+\author{{{authors}}}
+\date{{\today}}
+
+\begin{{document}}
+\maketitle
+
+{body}
+
+\end{{document}}
+"""
+    tex_path.write_text(latex, encoding="utf-8")
+    return f"✅ LaTeX exported → {tex_path}"
+
+
+# ---------------------------------------------------------------------------
+# Email digest tool (SMTP)
+# ---------------------------------------------------------------------------
+
+import os as _os
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+
+def send_email_digest(subject: str, body_markdown: str, to_email: str = "") -> str:
+    """Sends the research summary as a formatted email digest.
+
+    Reads SMTP credentials from environment variables:
+      DIGEST_SMTP_HOST, DIGEST_SMTP_PORT, DIGEST_FROM_EMAIL, DIGEST_EMAIL_PASSWORD, DIGEST_TO_EMAIL.
+
+    Args:
+        subject: Email subject line.
+        body_markdown: The full Markdown content to send.
+        to_email: Recipient email (overrides DIGEST_TO_EMAIL env var).
+
+    Returns:
+        Confirmation message or error.
+    """
+    smtp_host  = _os.getenv("DIGEST_SMTP_HOST", "smtp.gmail.com")
+    smtp_port  = int(_os.getenv("DIGEST_SMTP_PORT", "587"))
+    from_email = _os.getenv("DIGEST_FROM_EMAIL", "")
+    password   = _os.getenv("DIGEST_EMAIL_PASSWORD", "")
+    recipient  = to_email or _os.getenv("DIGEST_TO_EMAIL", "")
+
+    if not from_email or not password:
+        return (
+            "⚠️ Email not configured. Set DIGEST_FROM_EMAIL and DIGEST_EMAIL_PASSWORD "
+            "in your .env file to enable email digests."
+        )
+    if not recipient:
+        return "⚠️ No recipient email provided. Pass to_email or set DIGEST_TO_EMAIL in .env."
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"]    = from_email
+    msg["To"]      = recipient
+    msg.attach(MIMEText(body_markdown, "plain", "utf-8"))
+
+    try:
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.login(from_email, password)
+            server.sendmail(from_email, recipient, msg.as_string())
+        return f"✅ Email digest sent to {recipient} with subject: '{subject}'"
+    except Exception as exc:
+        return f"❌ Email send failed: {exc}"
+
+
+# ---------------------------------------------------------------------------
+# Q&A over uploaded paper text (stored in a simple session file)
+# ---------------------------------------------------------------------------
+
+def answer_question_about_paper(question: str, paper_text: str) -> str:
+    """Directly answers a specific question about a provided paper text.
+
+    This tool is a pass-through — the qa_agent calls it to signal it should
+    use its own LLM reasoning on the paper_text rather than search externally.
+
+    Args:
+        question: The user's specific question about the paper.
+        paper_text: The full or partial extracted text of the paper.
+
+    Returns:
+        A marker string; actual answer is generated by the agent's LLM.
+    """
+    # The qa_agent will use its own context window to answer;
+    # this tool just confirms the inputs are well-formed.
+    if not paper_text or len(paper_text) < 50:
+        return "[QA] ⚠️ Paper text is too short or missing. Please upload a PDF first."
+    if not question.strip():
+        return "[QA] ⚠️ No question provided."
+    # Return a structured prompt the agent will fill in
+    return (
+        f"[QA] Question: {question}\n\n"
+        f"[QA] Paper excerpt ({len(paper_text)} chars):\n{paper_text[:8000]}"
+    )

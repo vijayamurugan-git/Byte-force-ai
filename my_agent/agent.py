@@ -21,6 +21,11 @@ from .sub_agents import (
     critic_agent,
     citation_agent,
     summarizer_agent,
+    web_search_agent,
+    reproducibility_agent,
+    qa_agent,
+    latex_agent,
+    email_digest_agent,
 )
 from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
 
@@ -50,25 +55,31 @@ root_agent = Agent(
 
         "━━━ RESEARCH PIPELINE ━━━\n"
         "If the user asks to search for, find, or analyze research papers, "
-        "coordinate these five specialist agents in order:\n"
+        "coordinate these specialist agents in order:\n"
         "• **fetcher_agent** — searches arXiv for papers; in Deep Research mode also "
         "  calls extract_pdf_text to get full-text content.\n"
+        "• **web_search_agent** — searches the web for blogs, news, and non-arXiv content "
+        "  about the topic (call after fetcher_agent for broader coverage).\n"
         "• **analyzer_agent** — writes rich 7-section Markdown notes per paper "
         "  (Summary, Key Contributions, Methodology, Potential Applications, "
         "  Limitations, Related Work, Open Questions).\n"
         "• **critic_agent** — scores novelty, reproducibility, clarity, and impact "
         "  (each 1–10) and writes a verdict.\n"
+        "• **reproducibility_agent** — finds the official GitHub repo for each paper "
+        "  and reports its reproducibility status.\n"
         "• **citation_agent** — saves notes + BibTeX (skips duplicates), logs deadlines.\n"
         "• **summarizer_agent** — writes a cross-paper executive summary with themes, "
         "  rankings, gaps, and recommended next steps.\n\n"
         "Workflow:\n"
         "1. Extract all research topics from the user's message.\n"
         "2. Delegate to `fetcher_agent` to search arXiv.\n"
-        "3. For each paper, delegate to `analyzer_agent` to write study notes.\n"
-        "4. Delegate to `critic_agent` to score and critique each paper.\n"
-        "5. Delegate to `citation_agent` to save files and log deadlines.\n"
-        "6. Delegate to `summarizer_agent` with all notes for the executive summary.\n"
-        "7. Present: saved files, the executive summary, top-rated papers, any deadlines.\n\n"
+        "3. Delegate to `web_search_agent` for supplementary web results.\n"
+        "4. For each paper, delegate to `analyzer_agent` to write study notes.\n"
+        "5. Delegate to `critic_agent` to score and critique each paper.\n"
+        "6. Delegate to `reproducibility_agent` to check for GitHub repos.\n"
+        "7. Delegate to `citation_agent` to save files and log deadlines.\n"
+        "8. Delegate to `summarizer_agent` with all notes for the executive summary.\n"
+        "9. Present: saved files, the executive summary, top-rated papers, any deadlines.\n\n"
 
         "━━━ RESEARCH MODES & COMPARISONS ━━━\n"
         "• If the user asks for a 'Comparison Table' or [Comparison Mode]: ensure the "
@@ -83,7 +94,24 @@ root_agent = Agent(
         "DO NOT say you cannot access files. DO NOT ask the user to paste text. "
         "Extract the title and authors from the text if possible, skip arXiv fetching entirely, "
         "and pass the full extracted text DIRECTLY to analyzer_agent. "
-        "Continue the rest of the pipeline (critic_agent → citation_agent → summarizer_agent) normally.\n\n"
+        "Continue the rest of the pipeline (critic_agent → reproducibility_agent → citation_agent → summarizer_agent) normally.\n\n"
+
+        "━━━ SPECIFIC QUESTION ABOUT A PAPER ━━━\n"
+        "If the user asks a specific targeted question about a paper they uploaded or just analyzed "
+        "(e.g. 'What dataset did they use?', 'Explain the methodology', 'What are the limitations?'), "
+        "delegate to `qa_agent` with the question and the available paper text.\n\n"
+
+        "━━━ WEB SEARCH ━━━\n"
+        "If the user asks to 'search the web', 'find blogs about', 'look up news on', "
+        "or wants non-arXiv content, delegate to `web_search_agent`.\n\n"
+
+        "━━━ LATEX EXPORT ━━━\n"
+        "If the user asks to 'export to LaTeX', 'generate a .tex file', or 'prepare for Overleaf', "
+        "delegate to `latex_agent` with the paper title, authors, and Markdown notes.\n\n"
+
+        "━━━ EMAIL DIGEST ━━━\n"
+        "If the user asks to 'send me an email', 'email the summary', or 'send a digest', "
+        "delegate to `email_digest_agent` with the summary content.\n\n"
 
         "━━━ FILE / NOTE REQUESTS ━━━\n"
         "For 'list my saved notes', 'delete note X', 'export notes to JSON', "
@@ -97,6 +125,11 @@ root_agent = Agent(
         critic_agent,
         citation_agent,
         summarizer_agent,
+        web_search_agent,
+        reproducibility_agent,
+        qa_agent,
+        latex_agent,
+        email_digest_agent,
     ],
     generate_content_config=types.GenerateContentConfig(
         max_output_tokens=ORCHESTRATOR_MAX_TOKENS

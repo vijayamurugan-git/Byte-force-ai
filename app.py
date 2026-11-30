@@ -242,18 +242,28 @@ st.markdown(
 AGENT_LABELS = {
     "research_orchestrator": ("🧠 Orchestrator",   "#6C63FF"),
     "fetcher_agent":          ("🔍 Fetcher",        "#00BFA5"),
+    "web_search_agent":       ("🌐 Web Search",     "#26C6DA"),
     "analyzer_agent":         ("📝 Analyzer",       "#FF7043"),
     "critic_agent":           ("⚖️ Critic",         "#FFA000"),
+    "reproducibility_agent":  ("🧪 Reproducibility","#66BB6A"),
     "citation_agent":         ("📚 Citation Mgr",   "#29B6F6"),
     "summarizer_agent":       ("🧵 Summarizer",     "#AB47BC"),
+    "qa_agent":               ("💬 Q&A",            "#EC407A"),
+    "latex_agent":            ("📄 LaTeX Export",   "#8D6E63"),
+    "email_digest_agent":     ("📧 Email Digest",   "#42A5F5"),
 }
 
 PIPELINE_ORDER = [
     "fetcher_agent",
+    "web_search_agent",
     "analyzer_agent",
     "critic_agent",
+    "reproducibility_agent",
     "citation_agent",
     "summarizer_agent",
+    "qa_agent",
+    "latex_agent",
+    "email_digest_agent",
 ]
 
 
@@ -724,16 +734,22 @@ if not st.session_state.messages:
             selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
         if st.button("📊 Compare 2 papers on reasoning", use_container_width=True):
             selected_quick_prompt = "Find 2 papers on multi-agent reasoning and generate a paper comparison table"
+        if st.button("🌐 Web search: LLM agents", use_container_width=True):
+            selected_quick_prompt = "Search the web for recent blog posts and news about LLM agents"
     with q2:
         if st.button("📝 Literature review on RAG", use_container_width=True):
             selected_quick_prompt = "Find 2 recent papers on Retrieval-Augmented Generation (RAG) and write a literature review"
         if st.button("⚡ Transformer efficiency techniques", use_container_width=True):
             selected_quick_prompt = "Research transformer efficiency techniques and score each paper"
+        if st.button("🧪 Check reproducibility", use_container_width=True):
+            selected_quick_prompt = "Find 1 paper on diffusion models and check if it has a public GitHub repo"
     with q3:
         if st.button("💡 Explain Lenz's law simply", use_container_width=True):
             selected_quick_prompt = "Explain Lenz's law simply with an example"
         if st.button("📋 List my saved notes", use_container_width=True):
             selected_quick_prompt = "List my saved notes"
+        if st.button("📄 Export last note to LaTeX", use_container_width=True):
+            selected_quick_prompt = "Export my most recent saved note to LaTeX format for Overleaf"
 
 # ── Chat history ──────────────────────────────────────────────────────────────
 for msg in st.session_state.messages:

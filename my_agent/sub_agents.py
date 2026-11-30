@@ -25,6 +25,11 @@ from .tools import (
     list_saved_notes,
     delete_note,
     export_notes_to_json,
+    web_search,
+    find_github_repo,
+    export_to_latex,
+    send_email_digest,
+    answer_question_about_paper,
 )
 
 # Token limits per agent
@@ -187,4 +192,143 @@ summarizer_agent = Agent(
     ),
     tools=[],  # pure text reasoning
     generate_content_config=types.GenerateContentConfig(max_output_tokens=SUMMARIZER_MAX_TOKENS),
+)
+
+# ---------------------------------------------------------------------------
+# 6. Web Search Agent — DuckDuckGo blogs, news, non-arXiv sources
+# ---------------------------------------------------------------------------
+WEB_SEARCH_MAX_TOKENS = 1000
+
+web_search_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="web_search_agent",
+    description=(
+        "Searches the web (DuckDuckGo) for blog posts, tutorials, news articles, "
+        "and non-arXiv content related to a research topic. Complements arXiv results "
+        "with real-world coverage, explainers, and industry perspectives."
+    ),
+    instruction=(
+        "You are the Web Search agent. When asked to search the web for a topic:\n"
+        "1. Call `web_search` with the topic as the query.\n"
+        "2. Summarize the top results: list each with title, URL, and a 1-sentence description.\n"
+        "3. Highlight any results that are from authoritative sources (official blogs, "
+        "   university pages, major tech companies, or well-known publications).\n"
+        "4. Flag any results that seem promotional or low-quality.\n"
+        "Return the full list with your assessment. Do NOT save any files."
+    ),
+    tools=[web_search],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=WEB_SEARCH_MAX_TOKENS),
+)
+
+# ---------------------------------------------------------------------------
+# 7. Reproducibility Agent — find GitHub repos, check code availability
+# ---------------------------------------------------------------------------
+REPRO_MAX_TOKENS = 800
+
+reproducibility_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="reproducibility_agent",
+    description=(
+        "Searches Papers With Code and GitHub to find the official repository for a paper. "
+        "Reports repo URL, stars, framework, and whether the paper is reproducible."
+    ),
+    instruction=(
+        "You are the Reproducibility agent. For each paper:\n"
+        "1. Call `find_github_repo` with the paper title and authors.\n"
+        "2. Report back:\n"
+        "   - Repo URL (or 'Not found')\n"
+        "   - Star count\n"
+        "   - Framework (PyTorch, TensorFlow, JAX, etc.)\n"
+        "   - Whether the repo is official\n"
+        "   - A one-sentence reproducibility verdict: 'Highly reproducible', "
+        "     'Partially reproducible', or 'Not reproducible'\n"
+        "3. If no repo is found, note that replication would require implementing from scratch.\n"
+        "Return your findings clearly. Do NOT save any files."
+    ),
+    tools=[find_github_repo],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=REPRO_MAX_TOKENS),
+)
+
+# ---------------------------------------------------------------------------
+# 8. Q&A Agent — answer specific questions about an uploaded paper
+# ---------------------------------------------------------------------------
+QA_MAX_TOKENS = 1200
+
+qa_agent = Agent(
+    model="gemini-3.5-flash",
+    name="qa_agent",
+    description=(
+        "Answers specific questions about the content of an uploaded or analyzed paper. "
+        "Use this when the user asks targeted questions like 'What dataset did they use?', "
+        "'Explain Figure 3', 'What is the main limitation?', or 'Compare methods A and B'."
+    ),
+    instruction=(
+        "You are the Q&A agent — a precise, paper-focused assistant.\n\n"
+        "When the user asks a specific question about a paper:\n"
+        "1. Call `answer_question_about_paper` with the question and any available paper text.\n"
+        "2. Use the returned paper excerpt PLUS your own knowledge to answer the question "
+        "   directly, clearly, and concisely.\n"
+        "3. If the paper text doesn't contain enough information to answer fully, say so "
+        "   honestly and provide the best answer you can from context.\n"
+        "4. Format your answer with:\n"
+        "   - **Direct Answer** — 1-3 sentences\n"
+        "   - **Supporting Evidence** — quote or paraphrase from the paper if available\n"
+        "   - **Confidence** — High / Medium / Low\n\n"
+        "Be precise. Do not speculate beyond the paper's content without flagging it."
+    ),
+    tools=[answer_question_about_paper],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=QA_MAX_TOKENS),
+)
+
+# ---------------------------------------------------------------------------
+# 9. LaTeX Export Agent — convert notes to LaTeX for Overleaf
+# ---------------------------------------------------------------------------
+LATEX_MAX_TOKENS = 800
+
+latex_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="latex_agent",
+    description=(
+        "Converts Markdown research notes into a LaTeX .tex file ready for Overleaf. "
+        "Use when the user asks to 'export to LaTeX', 'generate a .tex file', or "
+        "'prepare for Overleaf'."
+    ),
+    instruction=(
+        "You are the LaTeX Export agent.\n"
+        "When asked to export a paper note to LaTeX:\n"
+        "1. Extract the title, authors, and full Markdown content from what you receive.\n"
+        "2. Call `export_to_latex` with those values.\n"
+        "3. Report the saved file path back to the user.\n"
+        "4. Add a tip: 'Upload the .tex file to Overleaf at overleaf.com to compile it.'\n"
+        "Do not modify the content — convert it faithfully."
+    ),
+    tools=[export_to_latex],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=LATEX_MAX_TOKENS),
+)
+
+# ---------------------------------------------------------------------------
+# 10. Email Digest Agent — send research summary by email
+# ---------------------------------------------------------------------------
+EMAIL_MAX_TOKENS = 600
+
+email_digest_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="email_digest_agent",
+    description=(
+        "Formats the research summary as a clean email digest and sends it via SMTP. "
+        "Requires DIGEST_FROM_EMAIL and DIGEST_EMAIL_PASSWORD in .env."
+    ),
+    instruction=(
+        "You are the Email Digest agent.\n"
+        "When asked to send a research summary by email:\n"
+        "1. Format a clean email subject: 'Research Digest: <main topic> — <today's date>'.\n"
+        "2. Use the full summary content as the email body (keep Markdown formatting — "
+        "   most email clients render it readably as plain text).\n"
+        "3. Call `send_email_digest` with the subject, body, and recipient email "
+        "   (if the user provided one; otherwise leave to_email blank to use the .env default).\n"
+        "4. Report success or the error message back to the user.\n"
+        "If email is not configured, clearly explain which .env variables to set."
+    ),
+    tools=[send_email_digest],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=EMAIL_MAX_TOKENS),
 )
