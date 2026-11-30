@@ -498,6 +498,8 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
     """Extract text from a user-uploaded PDF file using pypdf."""
     try:
         from pypdf import PdfReader
+        # Reset file pointer in case it was read before
+        uploaded_file.seek(0)
         reader = PdfReader(io.BytesIO(uploaded_file.read()))
         text_parts = []
         total = 0
@@ -505,9 +507,12 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
             page_text = page.extract_text() or ""
             text_parts.append(page_text)
             total += len(page_text)
-            if total >= 5000:
+            if total >= 12000:  # increased limit for richer analysis
                 break
-        return "\n".join(text_parts)[:5000].strip()
+        full_text = "\n".join(text_parts)[:12000].strip()
+        if not full_text:
+            return "[PDF extraction failed: No readable text found. The PDF may be scanned/image-based.]"
+        return full_text
     except Exception as exc:
         return f"[PDF extraction failed: {exc}]"
 
@@ -609,6 +614,35 @@ with st.sidebar:
                     st.markdown("---")
                     st.markdown(f"**{pname}**")
                     st.markdown(ppath.read_text(encoding="utf-8"))
+
+    # ── PDF Upload (sidebar fallback — works even if chat_input file attach is unsupported)
+    st.divider()
+    st.caption("📄 Upload a PDF to Analyze")
+    sidebar_pdf = st.file_uploader(
+        "Attach a research paper PDF",
+        type=["pdf"],
+        key="sidebar_pdf_upload",
+        help="Upload a local PDF. Its text will be sent to the agent automatically.",
+    )
+    if sidebar_pdf is not None:
+        if st.session_state.get("_sidebar_pdf_name") != sidebar_pdf.name:
+            with st.spinner(f"Extracting text from {sidebar_pdf.name}…"):
+                extracted = _extract_uploaded_pdf_text(sidebar_pdf)
+            if extracted.startswith("[PDF extraction failed"):
+                st.error(extracted)
+                st.session_state.pop("_sidebar_pdf_text", None)
+                st.session_state.pop("_sidebar_pdf_name", None)
+            else:
+                st.session_state["_sidebar_pdf_text"] = extracted
+                st.session_state["_sidebar_pdf_name"] = sidebar_pdf.name
+                st.success(f"✅ Ready: **{sidebar_pdf.name}** ({len(extracted):,} chars extracted)")
+        else:
+            st.success(f"✅ Loaded: **{sidebar_pdf.name}**")
+        st.caption("💬 Now type your question in the chat (e.g. 'Analyze this PDF' or 'Summarize the methodology').")
+    else:
+        # Clear stale sidebar PDF when uploader is cleared
+        st.session_state.pop("_sidebar_pdf_text", None)
+        st.session_state.pop("_sidebar_pdf_name", None)
 
     # ── Export chat
     if st.session_state.messages:
@@ -735,6 +769,18 @@ if chat_submission:
     if typed_text:
         prompt = typed_text
     elif uploaded_pdf_text:
+        prompt = "Analyze and summarize this uploaded paper."
+
+# ── Merge sidebar PDF if no chat-attached PDF was provided ───────────────────
+sidebar_pdf_text = st.session_state.get("_sidebar_pdf_text")
+sidebar_pdf_name = st.session_state.get("_sidebar_pdf_name")
+if sidebar_pdf_text and not uploaded_pdf_text:
+    uploaded_pdf_text = sidebar_pdf_text
+    # Create a lightweight stub so display_prompt shows the filename
+    class _PdfStub:
+        name = sidebar_pdf_name or "uploaded_paper.pdf"
+    uploaded_pdf = _PdfStub()
+    if not prompt:
         prompt = "Analyze and summarize this uploaded paper."
 
 if prompt:
