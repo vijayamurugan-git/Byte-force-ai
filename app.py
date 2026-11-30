@@ -187,66 +187,285 @@ def _current_user_id() -> str:
         return auth_user["username"]
     return USER_ID
 
-# ── Custom CSS ────────────────────────────────────────────────────────────────
+# ── Custom CSS (Glassmorphic Dark Research Workspace) ─────────────────────────
 st.markdown(
     """
     <style>
-    /* Hero banner */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+    :root {
+        --bg-obsidian: #0B0F19;
+        --glass-card: rgba(22, 27, 42, 0.75);
+        --glass-border: rgba(255, 255, 255, 0.08);
+        --text-primary: #F8FAFC;
+        --text-secondary: #94A3B8;
+        --accent-gradient: linear-gradient(135deg, #6366F1 0%, #38BDF8 100%);
+    }
+
+    /* ── Global App Canvas & Typography ── */
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: var(--text-primary);
+    }
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+        background-color: var(--bg-obsidian) !important;
+        background-image:
+            radial-gradient(circle at 18% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 45%),
+            radial-gradient(circle at 85% 10%, rgba(56, 189, 248, 0.08) 0%, transparent 40%) !important;
+    }
+    .main .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 6rem;
+        max-width: 980px;
+    }
+    h1, h2, h3, h4 {
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
+        color: var(--text-primary) !important;
+        letter-spacing: -0.02em;
+    }
+    p, li, span, label { color: var(--text-primary); }
+    .stCaption, [data-testid="stCaptionContainer"] p {
+        color: var(--text-secondary) !important;
+    }
+
+    /* ── Hero Header & 5-Agent Pipeline Pill Bar ── */
     .hero-banner {
-        background: linear-gradient(135deg, rgba(108, 99, 255, 0.18) 0%, rgba(0, 191, 165, 0.14) 100%);
-        border: 1px solid rgba(108, 99, 255, 0.3);
-        border-radius: 16px;
-        padding: 1.4rem 1.8rem;
-        margin-bottom: 1.2rem;
+        position: relative;
+        overflow: hidden;
+        background: var(--glass-card);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid var(--glass-border);
+        border-radius: 18px;
+        padding: 1.55rem 1.85rem;
+        margin-bottom: 1.35rem;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .hero-banner::before {
+        content: "";
+        position: absolute;
+        inset: -40% -20% auto auto;
+        width: 340px;
+        height: 340px;
+        background: radial-gradient(circle, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.10) 45%, transparent 72%);
+        pointer-events: none;
+    }
+    .hero-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #38BDF8;
+        background: rgba(56, 189, 248, 0.10);
+        border: 1px solid rgba(56, 189, 248, 0.24);
+        border-radius: 999px;
+        padding: 0.2rem 0.65rem;
+        margin-bottom: 0.55rem;
     }
     .hero-title {
-        font-size: 1.9rem;
-        font-weight: 700;
-        margin: 0 0 0.3rem 0;
-        background: linear-gradient(90deg, #8B85FF, #00E5C3);
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+        font-size: 1.95rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        margin: 0 0 0.35rem 0;
+        background: linear-gradient(135deg, #F8FAFC 15%, #A5B4FC 55%, #38BDF8 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
     }
     .hero-sub {
-        font-size: 0.95rem;
-        opacity: 0.85;
-        margin: 0;
+        font-size: 0.94rem;
+        color: var(--text-secondary) !important;
+        margin: 0 0 1rem 0;
+        max-width: 680px;
     }
-    /* Pipeline pills */
-    .agent-card {
+    .pipeline-bar {
         display: flex;
         align-items: center;
-        gap: 0.65rem;
-        padding: 0.55rem 0.75rem;
-        border-radius: 10px;
-        margin-bottom: 0.45rem;
-        background: rgba(255, 255, 255, 0.04);
-        border-left: 4px solid var(--accent, #6C63FF);
-        font-size: 0.86rem;
+        flex-wrap: wrap;
+        gap: 0.42rem;
     }
-    .agent-card strong { display: block; font-size: 0.88rem; }
-    .agent-card span   { opacity: 0.75; font-size: 0.78rem; }
-    /* Metric badges */
-    .metric-row  { display: flex; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap; }
-    .metric-pill {
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.12);
+    .pipe-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.3rem 0.72rem;
         border-radius: 999px;
-        padding: 0.28rem 0.85rem;
-        font-size: 0.82rem;
-        font-weight: 500;
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: #E2E8F0;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        box-shadow: 0 0 14px rgba(99, 102, 241, 0.14);
+        transition: all 0.2s ease;
     }
-    /* Quick prompt buttons */
-    div.stButton > button          { border-radius: 10px; transition: all 0.15s ease-in-out; }
-    div.stButton > button:hover    { border-color: #6C63FF; transform: translateY(-1px); }
-    /* Note viewer */
-    .note-preview {
-        background: rgba(255,255,255,0.03);
-        border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 10px;
-        padding: 0.6rem 0.8rem;
-        font-size: 0.82rem;
-        margin-bottom: 0.4rem;
+    .pipe-pill:hover {
+        border-color: rgba(56, 189, 248, 0.55);
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+        transform: translateY(-1px);
+    }
+    .pipe-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--dot-color, #38BDF8);
+        box-shadow: 0 0 8px var(--dot-color, #38BDF8);
+    }
+    .pipe-arrow {
+        color: #64748B;
+        font-size: 0.78rem;
+        user-select: none;
+    }
+
+    /* ── Sidebar Glassmorphic Styling ── */
+    [data-testid="stSidebar"] {
+        background: rgba(11, 15, 25, 0.94) !important;
+        border-right: 1px solid var(--glass-border) !important;
+    }
+    [data-testid="stSidebar"] .block-container {
+        padding-top: 1.1rem;
+    }
+    [data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"] {
+        background: var(--glass-card) !important;
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--glass-border) !important;
+        border-radius: 14px !important;
+        padding: 0.75rem 0.85rem !important;
+        margin-bottom: 0.65rem !important;
+    }
+    .sidebar-card-title {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-secondary) !important;
+        margin-bottom: 0.45rem;
+    }
+
+    /* ── Buttons: Primary Gradient CTA & Secondary Glass ── */
+    div.stButton > button[kind="primary"] {
+        background: var(--accent-gradient) !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 12px !important;
+        font-weight: 600 !important;
+        box-shadow: 0 8px 22px rgba(99, 102, 241, 0.35) !important;
+        transition: all 0.2s ease !important;
+    }
+    div.stButton > button[kind="primary"]:hover {
+        filter: brightness(1.08);
+        transform: translateY(-1px);
+        box-shadow: 0 10px 28px rgba(56, 189, 248, 0.4) !important;
+    }
+    div.stButton > button:not([kind="primary"]),
+    [data-testid="stDownloadButton"] > button {
+        background: rgba(22, 27, 42, 0.72) !important;
+        color: var(--text-primary) !important;
+        border: 1px solid var(--glass-border) !important;
+        border-radius: 11px !important;
+        font-weight: 500 !important;
+        transition: all 0.18s ease !important;
+    }
+    div.stButton > button:not([kind="primary"]):hover,
+    [data-testid="stDownloadButton"] > button:hover {
+        border-color: rgba(99, 102, 241, 0.55) !important;
+        background: rgba(99, 102, 241, 0.12) !important;
+        transform: translateY(-1px);
+    }
+
+    /* ── Compact Dark PDF Uploader ── */
+    [data-testid="stFileUploader"] {
+        background: rgba(15, 23, 42, 0.6) !important;
+        border: 1px dashed rgba(99, 102, 241, 0.35) !important;
+        border-radius: 12px !important;
+        padding: 0.35rem 0.5rem !important;
+    }
+    [data-testid="stFileUploader"] section {
+        padding: 0.45rem !important;
+        background: transparent !important;
+        border: none !important;
+    }
+    [data-testid="stFileUploader"] small {
+        color: var(--text-secondary) !important;
+    }
+
+    /* ── Chat Message Bubbles ── */
+    [data-testid="stChatMessage"] {
+        background: transparent !important;
+        padding: 0.35rem 0 !important;
+    }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {
+        background: linear-gradient(135deg, rgba(99, 102, 241, 0.18) 0%, rgba(56, 189, 248, 0.10) 100%) !important;
+        border: 1px solid rgba(99, 102, 241, 0.32) !important;
+        border-radius: 16px !important;
+        padding: 0.85rem 1.15rem !important;
+        backdrop-filter: blur(12px);
+    }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) [data-testid="stChatMessageContent"] {
+        background: var(--glass-card) !important;
+        border: 1px solid var(--glass-border) !important;
+        border-radius: 16px !important;
+        padding: 1.05rem 1.25rem !important;
+        backdrop-filter: blur(16px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    }
+    [data-testid="stChatMessageContent"] pre,
+    [data-testid="stChatMessageContent"] code {
+        background: rgba(11, 15, 25, 0.85) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="stChatMessageContent"] table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+    [data-testid="stChatMessageContent"] th {
+        background: rgba(99, 102, 241, 0.15) !important;
+        color: var(--text-primary) !important;
+    }
+
+    /* ── Empty State Starter Cards ── */
+    .empty-state-heading {
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--text-secondary) !important;
+        margin: 0.4rem 0 0.75rem 0;
+    }
+
+    /* ── Floating Dark-Glass Chat Input ── */
+    [data-testid="stBottom"], [data-testid="stBottom"] > div {
+        background: linear-gradient(to top, #0B0F19 65%, rgba(11, 15, 25, 0)) !important;
+    }
+    [data-testid="stChatInput"] {
+        background: rgba(22, 27, 42, 0.88) !important;
+        backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        border-radius: 16px !important;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    [data-testid="stChatInput"]:focus-within {
+        border-color: #6366F1 !important;
+        box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.28), 0 0 24px rgba(56, 189, 248, 0.18) !important;
+    }
+
+    /* ── Inputs, Selectboxes, Expanders ── */
+    [data-baseweb="select"] > div,
+    [data-testid="stTextInput"] input {
+        background: rgba(15, 23, 42, 0.75) !important;
+        border-color: var(--glass-border) !important;
+        color: var(--text-primary) !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stExpander"] {
+        background: rgba(15, 23, 42, 0.55) !important;
+        border: 1px solid var(--glass-border) !important;
+        border-radius: 12px !important;
     }
     </style>
     """,
@@ -546,130 +765,129 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    # ── Signed-in user & Logout
+    # ── Signed-in user & minimal Logout + Primary New Chat CTA
     _auth_user = st.session_state.get("auth_user", {})
-    st.markdown(f"**👤 {_auth_user.get('username', 'User')}**")
-    if _auth_user.get("email"):
-        st.caption(_auth_user["email"])
-    if st.button("🚪 Logout", key="logout_btn", use_container_width=True):
-        logout_user()
-        st.rerun()
+    col_u1, col_u2 = st.columns([3, 1.4])
+    with col_u1:
+        st.markdown(f"**👤 {_auth_user.get('username', 'User')}**")
+        if _auth_user.get("email"):
+            st.caption(_auth_user["email"])
+    with col_u2:
+        if st.button("Logout", key="logout_btn", use_container_width=True):
+            logout_user()
+            st.rerun()
 
-    st.divider()
-    # ── New Chat
-    if st.button("➕ New Chat", use_container_width=True, type="primary"):
+    if st.button("✨ New Research Chat", use_container_width=True, type="primary"):
         _archive_current_chat()
         st.session_state.messages = []
         _new_adk_session()
         st.rerun()
 
-    st.divider()
+    # ── Card 1: Pipeline Configuration (Response Mode & Model)
+    with st.container(border=True):
+        st.markdown('<div class="sidebar-card-title">Pipeline Config</div>', unsafe_allow_html=True)
+        response_mode = st.selectbox(
+            "🎛️ Response Mode",
+            [
+                "Balanced",
+                "Deep Research (arXiv + PDF)",
+                "Literature Review / Survey",
+                "Paper Comparison Table",
+                "Fast & Concise",
+            ],
+            index=0,
+            help=(
+                "Balanced: standard 5-agent pipeline.\n"
+                "Deep Research: extracts full PDF text for richer analysis.\n"
+                "Literature Review: synthesizes all papers into a publication-ready survey section.\n"
+                "Paper Comparison Table: formats outputs into an exhaustive side-by-side comparison matrix.\n"
+                "Fast & Concise: short bullet-point answers."
+            ),
+        )
 
-    # ── Response mode
-    response_mode = st.selectbox(
-        "🎛️ Response Mode",
-        [
-            "Balanced",
-            "Deep Research (arXiv + PDF)",
-            "Literature Review / Survey",
-            "Paper Comparison Table",
-            "Fast & Concise",
-        ],
-        index=0,
-        help=(
-            "Balanced: standard 5-agent pipeline.\n"
-            "Deep Research: extracts full PDF text for richer analysis.\n"
-            "Literature Review: synthesizes all papers into a publication-ready survey section.\n"
-            "Paper Comparison Table: formats outputs into an exhaustive side-by-side comparison matrix.\n"
-            "Fast & Concise: short bullet-point answers."
-        ),
-    )
+        _is_or = st.session_state.get("_active_provider") == "openrouter"
+        _model_options = (
+            ["Auto (fallback chain)"] + OPENROUTER_FALLBACK_MODELS
+            if _is_or
+            else ["Auto (fallback chain)"] + FALLBACK_MODELS
+        )
+        selected_model_override = st.selectbox(
+            "🤖 Preferred Model",
+            _model_options,
+            index=0,
+            help="Pick a specific model or let the app auto-fallback on errors.",
+        )
 
-    # ── Model selector
-    _is_or = st.session_state.get("_active_provider") == "openrouter"
-    _model_options = (
-        ["Auto (fallback chain)"] + OPENROUTER_FALLBACK_MODELS
-        if _is_or
-        else ["Auto (fallback chain)"] + FALLBACK_MODELS
-    )
-    selected_model_override = st.selectbox(
-        "🤖 Preferred Model",
-        _model_options,
-        index=0,
-        help="Pick a specific model or let the app auto-fallback on errors.",
-    )
+    # ── Card 2: PDF Upload
+    with st.container(border=True):
+        st.markdown('<div class="sidebar-card-title">📄 PDF Workspace</div>', unsafe_allow_html=True)
+        sidebar_pdf = st.file_uploader(
+            "Attach a research paper PDF",
+            type=["pdf"],
+            key="sidebar_pdf_upload",
+            label_visibility="collapsed",
+            help="Upload a local PDF. Its text will be sent to the agent automatically.",
+        )
+        if sidebar_pdf is not None:
+            if st.session_state.get("_sidebar_pdf_name") != sidebar_pdf.name:
+                with st.spinner(f"Extracting text from {sidebar_pdf.name}…"):
+                    extracted = _extract_uploaded_pdf_text(sidebar_pdf)
+                if extracted.startswith("[PDF extraction failed"):
+                    st.error(extracted)
+                    st.session_state.pop("_sidebar_pdf_text", None)
+                    st.session_state.pop("_sidebar_pdf_name", None)
+                else:
+                    st.session_state["_sidebar_pdf_text"] = extracted
+                    st.session_state["_sidebar_pdf_name"] = sidebar_pdf.name
+                    st.success(f"✅ Ready: **{sidebar_pdf.name}** ({len(extracted):,} chars)")
+            else:
+                st.success(f"✅ Loaded: **{sidebar_pdf.name}**")
+            st.caption("💬 Ask a question in chat to analyze this PDF.")
+        else:
+            st.session_state.pop("_sidebar_pdf_text", None)
+            st.session_state.pop("_sidebar_pdf_name", None)
 
-    st.divider()
-
-    # ── Recent Chats (Persistent in SQLite)
+    # ── Card 3: Recent Chats (Persistent in SQLite)
     if st.session_state.chat_history:
-        st.caption("💬 Recent Chats")
-        for idx, chat in enumerate(st.session_state.chat_history[:10]):
-            col_c1, col_c2 = st.columns([5, 1])
-            with col_c1:
-                if st.button(chat["title"], key=f"hist_{chat.get('chat_id', idx)}", use_container_width=True):
-                    _archive_current_chat()
-                    st.session_state.messages = list(chat["messages"])
-                    st.rerun()
-            with col_c2:
-                if st.button("🗑️", key=f"del_hist_{chat.get('chat_id', idx)}", help="Delete chat"):
-                    cid = chat.get("chat_id")
-                    if cid:
-                        delete_chat_session(cid)
-                    st.session_state.chat_history = [
-                        c for c in st.session_state.chat_history if c.get("chat_id") != cid
-                    ]
-                    st.rerun()
+        with st.container(border=True):
+            st.markdown('<div class="sidebar-card-title">💬 Recent Chats</div>', unsafe_allow_html=True)
+            for idx, chat in enumerate(st.session_state.chat_history[:10]):
+                col_c1, col_c2 = st.columns([5, 1])
+                with col_c1:
+                    if st.button(chat["title"], key=f"hist_{chat.get('chat_id', idx)}", use_container_width=True):
+                        _archive_current_chat()
+                        st.session_state.messages = list(chat["messages"])
+                        st.rerun()
+                with col_c2:
+                    if st.button("🗑️", key=f"del_hist_{chat.get('chat_id', idx)}", help="Delete chat"):
+                        cid = chat.get("chat_id")
+                        if cid:
+                            delete_chat_session(cid)
+                        st.session_state.chat_history = [
+                            c for c in st.session_state.chat_history if c.get("chat_id") != cid
+                        ]
+                        st.rerun()
 
-    # ── Saved Notes viewer
+    # ── Card 4: Saved Notes viewer
     saved_notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
     if saved_notes:
-        st.divider()
-        st.caption(f"📂 Saved Notes ({len(saved_notes)})")
-        with st.expander("Browse notes", expanded=False):
-            for note_path in saved_notes[:20]:
-                col_name, col_btn = st.columns([3, 1])
-                with col_name:
-                    st.caption(note_path.stem[:40])
-                with col_btn:
-                    if st.button("👁️", key=f"view_{note_path.name}", help="Preview"):
-                        st.session_state["preview_note"] = note_path.name
-            if "preview_note" in st.session_state:
-                pname = st.session_state["preview_note"]
-                ppath = NOTES_DIR / pname
-                if ppath.exists():
-                    st.markdown("---")
-                    st.markdown(f"**{pname}**")
-                    st.markdown(ppath.read_text(encoding="utf-8"))
-
-    # ── PDF Upload (sidebar fallback — works even if chat_input file attach is unsupported)
-    st.divider()
-    st.caption("📄 Upload a PDF to Analyze")
-    sidebar_pdf = st.file_uploader(
-        "Attach a research paper PDF",
-        type=["pdf"],
-        key="sidebar_pdf_upload",
-        help="Upload a local PDF. Its text will be sent to the agent automatically.",
-    )
-    if sidebar_pdf is not None:
-        if st.session_state.get("_sidebar_pdf_name") != sidebar_pdf.name:
-            with st.spinner(f"Extracting text from {sidebar_pdf.name}…"):
-                extracted = _extract_uploaded_pdf_text(sidebar_pdf)
-            if extracted.startswith("[PDF extraction failed"):
-                st.error(extracted)
-                st.session_state.pop("_sidebar_pdf_text", None)
-                st.session_state.pop("_sidebar_pdf_name", None)
-            else:
-                st.session_state["_sidebar_pdf_text"] = extracted
-                st.session_state["_sidebar_pdf_name"] = sidebar_pdf.name
-                st.success(f"✅ Ready: **{sidebar_pdf.name}** ({len(extracted):,} chars extracted)")
-        else:
-            st.success(f"✅ Loaded: **{sidebar_pdf.name}**")
-        st.caption("💬 Now type your question in the chat (e.g. 'Analyze this PDF' or 'Summarize the methodology').")
-    else:
-        # Clear stale sidebar PDF when uploader is cleared
-        st.session_state.pop("_sidebar_pdf_text", None)
-        st.session_state.pop("_sidebar_pdf_name", None)
+        with st.container(border=True):
+            st.markdown(f'<div class="sidebar-card-title">📂 Saved Notes ({len(saved_notes)})</div>', unsafe_allow_html=True)
+            with st.expander("Browse notes", expanded=False):
+                for note_path in saved_notes[:20]:
+                    col_name, col_btn = st.columns([3.5, 1])
+                    with col_name:
+                        st.caption(note_path.stem[:36])
+                    with col_btn:
+                        if st.button("👁️", key=f"view_{note_path.name}", help="Preview"):
+                            st.session_state["preview_note"] = note_path.name
+                if "preview_note" in st.session_state:
+                    pname = st.session_state["preview_note"]
+                    ppath = NOTES_DIR / pname
+                    if ppath.exists():
+                        st.markdown("---")
+                        st.markdown(f"**{pname}**")
+                        st.markdown(ppath.read_text(encoding="utf-8"))
 
     # ── Export chat
     if st.session_state.messages:
@@ -685,88 +903,100 @@ with st.sidebar:
             use_container_width=True,
         )
 
-    st.divider()
+    # ── Card 5: Settings
+    with st.container(border=True):
+        st.markdown('<div class="sidebar-card-title">⚙️ Settings</div>', unsafe_allow_html=True)
+        with st.expander("API Keys & Timeouts", expanded=False):
+            user_api_key = st.text_input(
+                "API Key(s) — Gemini or OpenRouter",
+                type="password",
+                placeholder="AIza... or sk-or-v1-...",
+                help="Optional: enter one or more comma-separated Gemini (AIza...) or OpenRouter (sk-or-v1-...) keys.",
+            )
+            if user_api_key:
+                parsed_keys = _parse_api_keys(user_api_key)
+                if parsed_keys:
+                    if st.session_state.get("_custom_api_keys") != parsed_keys:
+                        st.session_state["_custom_api_keys"] = parsed_keys
+                        st.session_state["_active_key_idx"] = 0
+                        _apply_api_key(parsed_keys[0])
+                    st.caption(f"✅ {len(parsed_keys)} custom key(s) active")
+            else:
+                st.session_state.pop("_custom_api_keys", None)
+                avail_keys = _get_configured_api_keys()
+                if len(avail_keys) > 1:
+                    st.caption(f"🔑 {len(avail_keys)} fallback keys loaded")
 
-    # ── Settings
-    with st.expander("⚙️ Settings", expanded=False):
-        user_api_key = st.text_input(
-            "API Key(s) — Gemini or OpenRouter",
-            type="password",
-            placeholder="AIza... or sk-or-v1-...",
-            help="Optional: enter one or more comma-separated Gemini (AIza...) or OpenRouter (sk-or-v1-...) keys.",
-        )
-        if user_api_key:
-            parsed_keys = _parse_api_keys(user_api_key)
-            if parsed_keys:
-                if st.session_state.get("_custom_api_keys") != parsed_keys:
-                    st.session_state["_custom_api_keys"] = parsed_keys
-                    st.session_state["_active_key_idx"] = 0
-                    _apply_api_key(parsed_keys[0])
-                st.caption(f"✅ {len(parsed_keys)} custom key(s) active")
-        else:
-            st.session_state.pop("_custom_api_keys", None)
-            avail_keys = _get_configured_api_keys()
-            if len(avail_keys) > 1:
-                st.caption(f"🔑 {len(avail_keys)} fallback keys loaded")
-
-        agent_timeout = st.slider(
-            "⏱️ Request timeout (s)",
-            min_value=20,
-            max_value=180,
-            value=int(DEFAULT_TIMEOUT),
-            step=10,
-            help="Max seconds to wait for the full pipeline to complete.",
-        )
-        cooldown_secs = st.slider(
-            "⏳ Rate-limit cooldown (s)",
-            min_value=0,
-            max_value=30,
-            value=int(DEFAULT_COOLDOWN),
-            step=1,
-            help="Minimum gap between consecutive API requests.",
-        )
+            agent_timeout = st.slider(
+                "⏱️ Request timeout (s)",
+                min_value=20,
+                max_value=180,
+                value=int(DEFAULT_TIMEOUT),
+                step=10,
+                help="Max seconds to wait for the full pipeline to complete.",
+            )
+            cooldown_secs = st.slider(
+                "⏳ Rate-limit cooldown (s)",
+                min_value=0,
+                max_value=30,
+                value=int(DEFAULT_COOLDOWN),
+                step=1,
+                help="Minimum gap between consecutive API requests.",
+            )
 
 
 # ── Main Chat Interface ───────────────────────────────────────────────────────
 st.markdown(
     """
     <div class="hero-banner">
-        <div class="hero-title">🔬 Multi-Agent Research Studio</div>
+        <div class="hero-kicker">✦ Autonomous Multi-Agent Workspace</div>
+        <div class="hero-title">Multi-Agent Research Studio</div>
         <p class="hero-sub">
-            Ask anything or search arXiv with a 5-agent AI pipeline
-            (Fetcher · Analyzer · Critic · Citation · Summarizer)
+            Discover arXiv preprints, analyze uploaded PDFs, critique methodologies, and synthesize citations in one unified pipeline.
         </p>
+        <div class="pipeline-bar">
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#38BDF8;"></span>🔍 Fetcher</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#FB7185;"></span>📝 Analyzer</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#FBBF24;"></span>⚖️ Critic</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#60A5FA;"></span>📚 Citation</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#C084FC;"></span>🧵 Summarizer</span>
+        </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# ── Quick-start prompts (shown only when chat is empty) ───────────────────────
+# ── Empty State Welcome Grid (shown only when chat is empty) ──────────────────
 selected_quick_prompt = None
 if not st.session_state.messages:
-    st.caption("✨ **Quick Start — click a prompt or type your own below:**")
-    q1, q2, q3 = st.columns(3)
-    with q1:
-        if st.button("🔍 Multi-agent reasoning papers", use_container_width=True):
-            selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
-        if st.button("📊 Compare 2 papers on reasoning", use_container_width=True):
-            selected_quick_prompt = "Find 2 papers on multi-agent reasoning and generate a paper comparison table"
-        if st.button("🌐 Web search: LLM agents", use_container_width=True):
-            selected_quick_prompt = "Search the web for recent blog posts and news about LLM agents"
-    with q2:
-        if st.button("📝 Literature review on RAG", use_container_width=True):
-            selected_quick_prompt = "Find 2 recent papers on Retrieval-Augmented Generation (RAG) and write a literature review"
-        if st.button("⚡ Transformer efficiency techniques", use_container_width=True):
-            selected_quick_prompt = "Research transformer efficiency techniques and score each paper"
-        if st.button("🧪 Check reproducibility", use_container_width=True):
-            selected_quick_prompt = "Find 1 paper on diffusion models and check if it has a public GitHub repo"
-    with q3:
-        if st.button("💡 Explain Lenz's law simply", use_container_width=True):
-            selected_quick_prompt = "Explain Lenz's law simply with an example"
-        if st.button("📋 List my saved notes", use_container_width=True):
-            selected_quick_prompt = "List my saved notes"
-        if st.button("📄 Export last note to LaTeX", use_container_width=True):
-            selected_quick_prompt = "Export my most recent saved note to LaTeX format for Overleaf"
+    st.markdown('<div class="empty-state-heading">✦ Starter Prompts</div>', unsafe_allow_html=True)
+    e1, e2 = st.columns(2)
+    with e1:
+        with st.container(border=True):
+            st.markdown("**🔍 Summarize recent LLM papers**")
+            st.caption("Fetch, critique, and synthesize top recent multi-agent reasoning papers from arXiv.")
+            if st.button("Run Paper Pipeline →", key="starter_llm", use_container_width=True):
+                selected_quick_prompt = "Find 2 recent papers on multi-agent reasoning and critique them"
+        with st.container(border=True):
+            st.markdown("**📄 Analyze uploaded PDF**")
+            st.caption("Run a full 7-section breakdown and critic review on the PDF attached in the sidebar or chat.")
+            if st.button("Analyze Uploaded PDF →", key="starter_pdf", use_container_width=True):
+                selected_quick_prompt = "Analyze and summarize this uploaded paper in detail"
+    with e2:
+        with st.container(border=True):
+            st.markdown("**📊 Compare two arXiv methodologies**")
+            st.caption("Generate a structured side-by-side matrix comparing architectures, datasets, and scores.")
+            if st.button("Generate Comparison Table →", key="starter_compare", use_container_width=True):
+                selected_quick_prompt = "Find 2 papers on multi-agent reasoning and generate a paper comparison table"
+        with st.container(border=True):
+            st.markdown("**📝 Literature review on RAG**")
+            st.caption("Synthesize recent Retrieval-Augmented Generation papers into a formal survey section.")
+            if st.button("Draft Literature Review →", key="starter_rag", use_container_width=True):
+                selected_quick_prompt = "Find 2 recent papers on Retrieval-Augmented Generation (RAG) and write a literature review"
 
 # ── Chat history ──────────────────────────────────────────────────────────────
 for msg in st.session_state.messages:
