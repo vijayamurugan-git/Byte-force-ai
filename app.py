@@ -18,6 +18,8 @@ import certifi
 
 # Ensure Python uses the bundled, up-to-date CA certificates
 os.environ["SSL_CERT_FILE"] = certifi.where()
+# Prevent LiteLLM from blocking on remote model cost map fetch at startup
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 
 def _run_async(coro):
@@ -35,9 +37,22 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-# ── Load API key(s) ───────────────────────────────────────────────────────────
+# ── Load API key(s) & Email secrets ───────────────────────────────────────────
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
+
+try:
+    for _digest_var in (
+        "DIGEST_SMTP_HOST",
+        "DIGEST_SMTP_PORT",
+        "DIGEST_FROM_EMAIL",
+        "DIGEST_EMAIL_PASSWORD",
+        "DIGEST_TO_EMAIL",
+    ):
+        if _digest_var in st.secrets and not os.environ.get(_digest_var):
+            os.environ[_digest_var] = str(st.secrets[_digest_var])
+except Exception:
+    pass
 
 
 def _parse_api_keys(raw) -> list[str]:
@@ -149,7 +164,7 @@ OPENROUTER_FALLBACK_MODELS = [
 MAX_RETRIES      = 1
 RETRY_BASE_DELAY = 1.0
 DEFAULT_COOLDOWN = 5.0
-DEFAULT_TIMEOUT  = 60.0
+DEFAULT_TIMEOUT  = 90.0
 
 # ── App config ────────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -377,6 +392,8 @@ def run_agent(
         for model in (models or FALLBACK_MODELS):
             for attempt in range(MAX_RETRIES):
                 try:
+                    # Initialize runner (including lazy LiteLLM import) before starting the timeout clock
+                    get_runner(model)
                     return _run_async(
                         asyncio.wait_for(
                             _stream(
