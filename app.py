@@ -680,22 +680,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── PDF Upload ────────────────────────────────────────────────────────────────
-uploaded_pdf = st.file_uploader(
-    "📎 Upload a paper PDF to analyze (optional)",
-    type=["pdf"],
-    help="The pipeline will analyze your uploaded paper instead of searching arXiv.",
-)
-uploaded_pdf_text = None
-if uploaded_pdf is not None:
-    with st.spinner("Extracting text from PDF…"):
-        uploaded_pdf_text = _extract_uploaded_pdf_text(uploaded_pdf)
-    if uploaded_pdf_text and not uploaded_pdf_text.startswith("[PDF"):
-        st.success(f"✅ Extracted {len(uploaded_pdf_text):,} characters from **{uploaded_pdf.name}**")
-    else:
-        st.error(uploaded_pdf_text)
-        uploaded_pdf_text = None
-
 # ── Quick-start prompts (shown only when chat is empty) ───────────────────────
 selected_quick_prompt = None
 if not st.session_state.messages:
@@ -723,17 +707,41 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-# ── Chat input ────────────────────────────────────────────────────────────────
-typed_prompt = st.chat_input(
-    "Ask a question or request arXiv research (e.g., Find 2 papers on RAG)…"
+# ── Chat input (Claude-style inline PDF attachment) ───────────────────────────
+chat_submission = st.chat_input(
+    "Ask a question, request arXiv research, or attach a PDF…",
+    accept_file=True,
+    file_type=["pdf"],
 )
-prompt = selected_quick_prompt or typed_prompt
+
+uploaded_pdf = None
+uploaded_pdf_text = None
+prompt = selected_quick_prompt
+
+if chat_submission:
+    attached_files = getattr(chat_submission, "files", None) or []
+    typed_text = (getattr(chat_submission, "text", "") or "").strip()
+
+    if attached_files:
+        uploaded_pdf = attached_files[0]
+        with st.spinner(f"Reading {uploaded_pdf.name}…"):
+            extracted = _extract_uploaded_pdf_text(uploaded_pdf)
+        if extracted and not extracted.startswith("[PDF"):
+            uploaded_pdf_text = extracted
+        else:
+            st.error(extracted or "Could not extract text from the attached PDF.")
+            uploaded_pdf = None
+
+    if typed_text:
+        prompt = typed_text
+    elif uploaded_pdf_text:
+        prompt = "Analyze and summarize this uploaded paper."
 
 if prompt:
-    # If a PDF was uploaded, prepend its text to the prompt
-    if uploaded_pdf_text:
+    # If a PDF was attached, prepend its text to the prompt
+    if uploaded_pdf_text and uploaded_pdf is not None:
         agent_input_prefix = f"[Uploaded paper text]:\n{uploaded_pdf_text}\n\n"
-        display_prompt = f"📎 *(Uploaded: {uploaded_pdf.name})*\n\n{prompt}"
+        display_prompt = f"📄 **{uploaded_pdf.name}**\n\n{prompt}"
     else:
         agent_input_prefix = ""
         display_prompt = prompt
@@ -744,7 +752,8 @@ if prompt:
 
     # Build cache key and mode prefix
     cache = st.session_state.setdefault("response_cache", {})
-    cache_key = f"{response_mode}:{prompt.strip().lower()}"
+    pdf_tag = uploaded_pdf.name if uploaded_pdf is not None else ""
+    cache_key = f"{response_mode}:{pdf_tag}:{prompt.strip().lower()}"
 
     mode_prefix = {
         "Fast & Concise":           "[Respond concisely in 3-5 bullet points or a short paragraph] ",
