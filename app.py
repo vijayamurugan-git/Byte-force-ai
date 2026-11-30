@@ -1053,13 +1053,19 @@ def _render_message(content: str):
                         except Exception:
                             rendered_native = False
                     if not rendered_native:
-                        b64_pdf = _base64.b64encode(pdf_bytes).decode("utf-8")
-                        st.markdown(
-                            f'<iframe src="data:application/pdf;base64,{b64_pdf}" '
-                            'width="100%" height="520" type="application/pdf" '
-                            'style="border:1px solid #334155;border-radius:8px;"></iframe>',
-                            unsafe_allow_html=True,
-                        )
+                        try:
+                            from pypdf import PdfReader as _PdfReader
+                            _reader = _PdfReader(io.BytesIO(pdf_bytes))
+                            _preview_pages = [
+                                (p.extract_text() or "").strip() for p in _reader.pages[:5]
+                            ]
+                            _preview_text = "\n\n---\n\n".join(t for t in _preview_pages if t)
+                            if _preview_text:
+                                st.text(_preview_text[:4000])
+                            else:
+                                st.info("Use the Download PDF button above to view this document.")
+                        except Exception:
+                            st.info("Use the Download PDF button above to view this document.")
             else:
                 st.markdown(f"_(Generated PDF not found: `{pdf_path}`)_")
         elif part.strip():

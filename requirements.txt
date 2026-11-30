@@ -1,4 +1,5 @@
 streamlit
+streamlit-pdf
 google-adk
 google-genai
 litellm
