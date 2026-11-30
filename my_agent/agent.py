@@ -28,6 +28,7 @@ from .sub_agents import (
     latex_agent,
     email_digest_agent,
     image_agent,
+    pdf_agent,
 )
 from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
 
@@ -106,9 +107,15 @@ _ORCHESTRATOR_INSTRUCTION = (
         "If the user asks to 'search the web', 'find blogs about', 'look up news on', "
         "or wants non-arXiv content, delegate to `web_search_agent`.\n\n"
 
-        "━━━ LATEX EXPORT ━━━\n"
-        "If the user asks to 'export to LaTeX', 'generate a .tex file', or 'prepare for Overleaf', "
-        "delegate to `latex_agent` with the paper title, authors, and Markdown notes.\n\n"
+        "━━━ LATEX & PDF EXPORT ━━━\n"
+        "If the user asks to 'export to LaTeX', 'generate a .tex file', 'prepare for Overleaf', "
+        "delegate to `latex_agent` with the title, authors, and full Markdown content.\n"
+        "If the user asks to 'generate a PDF', 'create a PDF', 'export to PDF', "
+        "'save as PDF', 'download as PDF', or 'export chat to PDF', "
+        "delegate to `pdf_agent` with the full content. "
+        "For a full session export, tell pdf_agent to set include_toc=True. "
+        "When the agent replies with 'PDF_GENERATED:<path>', pass that token through verbatim "
+        "so the UI renders a PDF download button automatically.\n\n"
 
         "━━━ EMAIL DIGEST ━━━\n"
         "If the user asks to 'send me an email', 'email the summary', or 'send a digest', "

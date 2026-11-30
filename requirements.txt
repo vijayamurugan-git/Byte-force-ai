@@ -6,3 +6,8 @@ arxiv
 python-dotenv
 certifi
 pypdf
+fpdf2
+matplotlib
+tabulate
+pandas
+openpyxl

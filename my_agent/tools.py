@@ -595,6 +595,184 @@ def export_to_latex(
 
 
 # ---------------------------------------------------------------------------
+# PDF export tool (fpdf2)
+# ---------------------------------------------------------------------------
+
+def _pdf_safe_text(text: str) -> str:
+    """Normalize Unicode text so built-in PDF core fonts render cleanly without errors."""
+    replacements = {
+        "\u2014": "--",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u2022": "-",
+        "\u2192": "->",
+        "\u00a0": " ",
+    }
+    for src, dst in replacements.items():
+        text = text.replace(src, dst)
+    return text.encode("latin-1", errors="ignore").decode("latin-1")
+
+
+def export_to_pdf(
+    title: str,
+    authors: str = "Multi-Agent Research Studio",
+    markdown_content: str = "",
+) -> str:
+    """Converts Markdown research notes or summaries into a formatted PDF file.
+
+    Args:
+        title: Document title.
+        authors: Author or subtitle line.
+        markdown_content: Markdown text to render into the PDF.
+
+    Returns:
+        "PDF_SAVED:<absolute_path>" on success, or an error string.
+    """
+    try:
+        from fpdf import FPDF
+    except ImportError as exc:
+        return f"[PDF generation failed: fpdf2 is not installed ({exc})]"
+
+    pdf_dir = BASE_DIR / "pdf_exports"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    safe_title = re.sub(r"[^\w\-_ ]", "_", title)[:50].strip() or "research_report"
+    pdf_path = pdf_dir / f"{safe_title}_{int(time.time())}.pdf"
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+    pdf.set_margins(15, 15, 15)
+
+    # Title & metadata
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.multi_cell(0, 9, _pdf_safe_text(title))
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "I", 10)
+    pdf.set_text_color(90, 95, 110)
+    pdf.multi_cell(0, 6, _pdf_safe_text(f"{authors}  |  Generated {datetime.date.today()}"))
+    pdf.set_text_color(20, 20, 20)
+    pdf.ln(3)
+    pdf.line(15, pdf.get_y(), 195, pdf.get_y())
+    pdf.ln(5)
+
+    for raw_line in (markdown_content or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            pdf.ln(3)
+            continue
+
+        # Embed local image if referenced via IMAGE_SAVED/IMAGE_GENERATED token
+        img_match = re.search(r"(?:IMAGE_SAVED|IMAGE_GENERATED):([^\s]+)", line)
+        if img_match:
+            img_file = Path(img_match.group(1).strip())
+            if img_file.exists():
+                try:
+                    pdf.image(str(img_file), w=160)
+                    pdf.ln(4)
+                except Exception:
+                    pass
+            continue
+
+        # Embed local image referenced via standard Markdown: ![alt](path)
+        md_img_match = re.match(r"!\[([^\]]*)\]\(([^)]+)\)", line.strip())
+        if md_img_match:
+            img_path_str = md_img_match.group(2).strip()
+            img_file = Path(img_path_str)
+            if img_file.exists():
+                try:
+                    alt_text = md_img_match.group(1) or ""
+                    pdf.image(str(img_file), w=160)
+                    if alt_text:
+                        pdf.set_font("Helvetica", "I", 9)
+                        pdf.set_text_color(100, 100, 100)
+                        pdf.multi_cell(0, 5, _pdf_safe_text(alt_text))
+                        pdf.set_text_color(20, 20, 20)
+                    pdf.ln(4)
+                except Exception:
+                    pass
+            continue
+
+        clean = re.sub(r"\*\*(.+?)\*\*", r"\1", line)
+        clean = re.sub(r"\*(.+?)\*", r"\1", clean)
+        clean = _pdf_safe_text(clean)
+
+        if line.startswith("### "):
+            pdf.ln(2)
+            pdf.set_font("Helvetica", "B", 12)
+            pdf.multi_cell(0, 6, clean[4:].strip())
+        elif line.startswith("## "):
+            pdf.ln(3)
+            pdf.set_font("Helvetica", "B", 14)
+            pdf.multi_cell(0, 7, clean[3:].strip())
+        elif line.startswith("# "):
+            pdf.ln(4)
+            pdf.set_font("Helvetica", "B", 16)
+            pdf.multi_cell(0, 8, clean[2:].strip())
+        elif re.match(r"^[-*•]\s+", line):
+            pdf.set_font("Helvetica", "", 11)
+            bullet_text = re.sub(r"^[-*•]\s+", "- ", clean)
+            pdf.multi_cell(0, 6, bullet_text)
+        elif line in ("---", "***"):
+            pdf.ln(2)
+            pdf.line(15, pdf.get_y(), 195, pdf.get_y())
+            pdf.ln(3)
+        else:
+            pdf.set_font("Helvetica", "", 11)
+            pdf.multi_cell(0, 6, clean)
+
+    pdf.output(str(pdf_path))
+    return f"PDF_SAVED:{pdf_path}"
+
+
+# ---------------------------------------------------------------------------
+# PDF-from-chat export tool
+# ---------------------------------------------------------------------------
+
+def generate_pdf_from_chat(
+    title: str,
+    content: str,
+    authors: str = "Multi-Agent Research Studio",
+    include_toc: bool = False,
+) -> str:
+    """Generate a polished PDF from free-form Markdown content (e.g. a full research session).
+
+    This is the high-level companion to `export_to_pdf`.  It pre-processes the
+    content (cleans raw marker tokens, optionally prepends a table of contents)
+    before handing off to the core PDF renderer.
+
+    Args:
+        title: Document title shown on the cover page.
+        content: Markdown body — may contain headings, bullets, tables, and
+                 IMAGE_SAVED:/path or ![alt](path) image references.
+        authors: Author / subtitle line.
+        include_toc: If True, a simple auto-generated Table of Contents (from
+                     ## headings) is inserted after the cover block.
+
+    Returns:
+        "PDF_SAVED:<absolute_path>" on success, or an error string.
+    """
+    # Normalise marker tokens that the UI may have transformed already
+    content = content.replace("IMAGE_GENERATED:", "IMAGE_SAVED:")
+    content = content.replace("PDF_GENERATED:", "PDF_SAVED:")
+
+    # Optional: build a lightweight table of contents from ## headings
+    if include_toc:
+        headings = re.findall(r"^#{1,3} (.+)$", content, flags=re.MULTILINE)
+        if headings:
+            toc_lines = ["## Table of Contents", ""]
+            for h in headings:
+                toc_lines.append(f"- {h.strip()}")
+            toc_lines += ["", "---", ""]
+            content = "\n".join(toc_lines) + content
+
+    return export_to_pdf(title=title, authors=authors, markdown_content=content)
+
+
+# ---------------------------------------------------------------------------
 # Email digest tool (SMTP)
 # ---------------------------------------------------------------------------
 

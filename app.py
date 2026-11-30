@@ -491,6 +491,7 @@ AGENT_LABELS = {
     "latex_agent":            ("📄 LaTeX Export",   "#8D6E63"),
     "email_digest_agent":     ("📧 Email Digest",   "#42A5F5"),
     "image_agent":            ("🎨 Image Gen",      "#F59E0B"),
+    "pdf_agent":              ("📄 PDF Report",     "#10B981"),
 }
 
 PIPELINE_ORDER = [
@@ -505,6 +506,7 @@ PIPELINE_ORDER = [
     "latex_agent",
     "email_digest_agent",
     "image_agent",
+    "pdf_agent",
 ]
 
 
@@ -593,8 +595,9 @@ async def _stream(
                     placeholder.markdown(accumulated + "▌")
 
     # Clear streaming cursor and show final result
-    # Normalise IMAGE_SAVED: → IMAGE_GENERATED: so the UI renderer picks it up
+    # Normalise IMAGE_SAVED: → IMAGE_GENERATED: and PDF_SAVED: → PDF_GENERATED:
     accumulated = accumulated.replace("IMAGE_SAVED:", "IMAGE_GENERATED:")
+    accumulated = accumulated.replace("PDF_SAVED:", "PDF_GENERATED:")
     placeholder.markdown(accumulated or "Done! Check your saved notes in the sidebar.")
     pipeline_status.empty()
     return accumulated
@@ -1011,10 +1014,10 @@ if not st.session_state.messages:
 
 # ── Chat history ──────────────────────────────────────────────────────────────
 def _render_message(content: str):
-    """Render a message, displaying inline any IMAGE_GENERATED:<path> tokens."""
+    """Render a message, displaying inline any IMAGE_GENERATED:<path> or PDF_GENERATED:<path> tokens."""
     import re as _re
-    # Split on IMAGE_GENERATED tokens so we can display text + images interleaved
-    parts = _re.split(r"(IMAGE_GENERATED:[^\s\n]+)", content)
+    # Split on IMAGE_GENERATED / PDF_GENERATED tokens so we can display text, images, and PDFs interleaved
+    parts = _re.split(r"((?:IMAGE_GENERATED|PDF_GENERATED):[^\s\n]+)", content)
     for part in parts:
         if part.startswith("IMAGE_GENERATED:"):
             img_path = part[len("IMAGE_GENERATED:"):].strip()
@@ -1025,6 +1028,18 @@ def _render_message(content: str):
                     st.image(img_path, caption="🎨 AI-Generated Research Image", use_container_width=True)
                 except Exception:
                     st.markdown(f"_(Generated image not found: `{img_path}`)_")
+        elif part.startswith("PDF_GENERATED:"):
+            pdf_path = Path(part[len("PDF_GENERATED:"):].strip())
+            if pdf_path.exists():
+                st.download_button(
+                    label=f"📄 Download PDF ({pdf_path.name})",
+                    data=pdf_path.read_bytes(),
+                    file_name=pdf_path.name,
+                    mime="application/pdf",
+                    key=f"dl_{pdf_path.name}_{hash(content)}",
+                )
+            else:
+                st.markdown(f"_(Generated PDF not found: `{pdf_path}`)_")
         elif part.strip():
             st.markdown(part)
 

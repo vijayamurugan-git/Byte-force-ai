@@ -28,6 +28,8 @@ from .tools import (
     web_search,
     find_github_repo,
     export_to_latex,
+    export_to_pdf,
+    generate_pdf_from_chat,
     send_email_digest,
     answer_question_about_paper,
     generate_research_image,
@@ -282,7 +284,7 @@ qa_agent = Agent(
 )
 
 # ---------------------------------------------------------------------------
-# 9. LaTeX Export Agent — convert notes to LaTeX for Overleaf
+# 9. LaTeX & PDF Export Agent — convert notes to .tex or .pdf
 # ---------------------------------------------------------------------------
 LATEX_MAX_TOKENS = 800
 
@@ -290,20 +292,30 @@ latex_agent = Agent(
     model="gemini-3.5-flash-lite",
     name="latex_agent",
     description=(
-        "Converts Markdown research notes into a LaTeX .tex file ready for Overleaf. "
-        "Use when the user asks to 'export to LaTeX', 'generate a .tex file', or "
-        "'prepare for Overleaf'."
+        "Converts Markdown research notes or summaries into a LaTeX .tex file or a "
+        "downloadable PDF document. Use when the user asks to 'export to LaTeX', "
+        "'generate a .tex file', 'prepare for Overleaf', 'generate a PDF', "
+        "'export to PDF', or 'create a PDF report'."
     ),
     instruction=(
-        "You are the LaTeX Export agent.\n"
-        "When asked to export a paper note to LaTeX:\n"
+        "You are the LaTeX & PDF Export agent.\n"
+        "When asked to export a paper note or summary to LaTeX:\n"
         "1. Extract the title, authors, and full Markdown content from what you receive.\n"
         "2. Call `export_to_latex` with those values.\n"
         "3. Report the saved file path back to the user.\n"
-        "4. Add a tip: 'Upload the .tex file to Overleaf at overleaf.com to compile it.'\n"
-        "Do not modify the content — convert it faithfully."
+        "4. Add a tip: 'Upload the .tex file to Overleaf at overleaf.com to compile it.'\n\n"
+        "When asked to generate or export a PDF of a single paper/note:\n"
+        "1. Extract the title, authors (or 'Multi-Agent Research Studio'), and full Markdown content.\n"
+        "2. Call `export_to_pdf(title, authors, markdown_content)`.\n"
+        "3. If the result starts with 'PDF_SAVED:', output 'PDF_GENERATED:<path>' verbatim "
+        "   so the UI renders a download button automatically.\n\n"
+        "When asked to export the entire research session / chat history to PDF:\n"
+        "1. Use the full content provided as `content`.\n"
+        "2. Call `generate_pdf_from_chat(title, content, authors, include_toc=True)`.\n"
+        "3. If the result starts with 'PDF_SAVED:', output 'PDF_GENERATED:<path>' verbatim.\n"
+        "Do not omit or alter the content — convert it faithfully."
     ),
-    tools=[export_to_latex],
+    tools=[export_to_latex, export_to_pdf, generate_pdf_from_chat],
     generate_content_config=types.GenerateContentConfig(max_output_tokens=LATEX_MAX_TOKENS),
 )
 
@@ -370,6 +382,40 @@ image_agent = Agent(
     generate_content_config=types.GenerateContentConfig(max_output_tokens=IMAGE_MAX_TOKENS),
 )
 
+# ---------------------------------------------------------------------------
+# 12. PDF Report Agent — standalone PDF generation from data or full session
+# ---------------------------------------------------------------------------
+PDF_AGENT_MAX_TOKENS = 800
+
+pdf_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="pdf_agent",
+    description=(
+        "Generates a polished, downloadable PDF document from Markdown content. "
+        "Use when the user asks to 'download as PDF', 'save as PDF', 'export chat to PDF', "
+        "'generate a PDF report', 'make a PDF', or 'create a PDF with table of contents'. "
+        "Supports inline charts from IMAGE_SAVED: markers and standard Markdown image links."
+    ),
+    instruction=(
+        "You are the PDF Report agent — your only job is producing high-quality PDF files.\n\n"
+        "For a **full session / chat export** ('export everything to PDF', 'save this session', "
+        "'download as PDF', 'PDF with TOC'):\n"
+        "1. Use the full content the Orchestrator passes as `content`.\n"
+        "2. Set `include_toc=True` so a Table of Contents is auto-generated from headings.\n"
+        "3. Call `generate_pdf_from_chat(title, content, authors, include_toc=True)`.\n"
+        "4. If the result starts with 'PDF_SAVED:', output exactly:\n"
+        "   PDF_GENERATED:<path>\n"
+        "   (The UI will render a download button automatically.)\n\n"
+        "For a **single-note or single-paper PDF** ('export this note', 'PDF of this paper'):\n"
+        "1. Call `export_to_pdf(title, authors, markdown_content)`.\n"
+        "2. Output 'PDF_GENERATED:<path>' verbatim if it starts with 'PDF_SAVED:'.\n\n"
+        "Always pass the full Markdown content — never truncate it. "
+        "Report any error clearly."
+    ),
+    tools=[export_to_pdf, generate_pdf_from_chat],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=PDF_AGENT_MAX_TOKENS),
+)
+
 
 def create_sub_agents() -> list[Agent]:
     """Return fresh, unparented copies of all sub-agents (safe across Streamlit reloads)."""
@@ -385,5 +431,6 @@ def create_sub_agents() -> list[Agent]:
         latex_agent,
         email_digest_agent,
         image_agent,
+        pdf_agent,
     ]
     return [a.model_copy(update={"parent_agent": None}) for a in base_agents]
