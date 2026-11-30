@@ -1,5 +1,6 @@
 streamlit
 google-adk
+google-genai
 litellm
 arxiv
 python-dotenv

@@ -27,6 +27,7 @@ from .sub_agents import (
     qa_agent,
     latex_agent,
     email_digest_agent,
+    image_agent,
 )
 from .tools import NOTES_DIR, BIB_FILE, DEADLINES_FILE  # re-export for app.py
 
@@ -38,7 +39,7 @@ ORCHESTRATOR_MAX_TOKENS = 1500
 _ORCHESTRATOR_DESCRIPTION = (
     "An academic research orchestrator that coordinates specialized "
     "sub-agents to fetch papers from arXiv, search the web, analyze them, critique them, "
-    "check reproducibility, answer Q&A, export LaTeX, send email digests, "
+    "check reproducibility, answer Q&A, export LaTeX, send email digests, generate images, "
     "manage citations, and produce a cross-paper executive summary."
 )
 
@@ -112,6 +113,15 @@ _ORCHESTRATOR_INSTRUCTION = (
         "━━━ EMAIL DIGEST ━━━\n"
         "If the user asks to 'send me an email', 'email the summary', or 'send a digest', "
         "delegate to `email_digest_agent` with the summary content.\n\n"
+
+        "━━━ IMAGE GENERATION ━━━\n"
+        "If the user asks to 'generate an image', 'draw', 'visualize', 'illustrate', "
+        "'create a diagram', 'show me a figure', or 'make a picture' of a concept, "
+        "research topic, paper architecture, or any idea, delegate to `image_agent`. "
+        "Pass the user's description plus any relevant research context (paper topic, "
+        "methodology, etc.) so the agent can craft a rich prompt. "
+        "When the agent replies with 'IMAGE_GENERATED:<path>', pass that token through "
+        "verbatim — the UI will render the image automatically.\n\n"
 
         "━━━ FILE / NOTE REQUESTS ━━━\n"
         "For 'list my saved notes', 'delete note X', 'export notes to JSON', "

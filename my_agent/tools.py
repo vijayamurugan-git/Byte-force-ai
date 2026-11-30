@@ -1,8 +1,10 @@
 """Shared tool functions used by all sub-agents."""
 
+import base64
 import datetime
 import io
 import json
+import os
 import re
 import sqlite3
 import time
@@ -19,9 +21,11 @@ NOTES_DIR      = BASE_DIR / "notes"
 BIB_FILE       = BASE_DIR / "references.bib"
 DEADLINES_FILE = BASE_DIR / "deadlines.md"
 CHATS_DB_FILE  = BASE_DIR / "chats.db"
+IMAGES_DIR     = BASE_DIR / "generated_images"
 
 # Ensure output directories exist at import time
 NOTES_DIR.mkdir(parents=True, exist_ok=True)
+IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -672,3 +676,68 @@ def answer_question_about_paper(question: str, paper_text: str) -> str:
         f"[QA] Question: {question}\n\n"
         f"[QA] Paper excerpt ({len(paper_text)} chars):\n{paper_text[:8000]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Image Generation tool (Gemini Imagen via google-genai)
+# ---------------------------------------------------------------------------
+
+def generate_research_image(
+    prompt: str,
+    style: str = "scientific diagram",
+    aspect_ratio: str = "1:1",
+) -> str:
+    """Generates an image from a text prompt using Gemini Imagen and saves it locally.
+
+    Use this to create visual diagrams, concept illustrations, or research
+    figures that complement a research paper analysis.
+
+    Args:
+        prompt: Detailed description of the image to generate.
+        style: Visual style hint, e.g. 'scientific diagram', 'flowchart',
+               'concept art', 'infographic', 'realistic'.
+        aspect_ratio: One of '1:1', '4:3', '16:9', '3:4', '9:16'.
+
+    Returns:
+        A string with either:
+          - "IMAGE_SAVED:<absolute_path>" when generation succeeds, or
+          - An error message string starting with "[Image generation failed:".
+    """
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
+    if not api_key:
+        return "[Image generation failed: No GEMINI_API_KEY found in environment.]"
+
+    allowed_ratios = {"1:1", "4:3", "16:9", "3:4", "9:16"}
+    if aspect_ratio not in allowed_ratios:
+        aspect_ratio = "1:1"
+
+    full_prompt = f"{style.strip().rstrip('.')}: {prompt.strip()}"
+
+    try:
+        from google import genai
+        from google.genai import types as genai_types
+
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_images(
+            model="imagen-3.0-generate-002",
+            prompt=full_prompt,
+            config=genai_types.GenerateImagesConfig(
+                number_of_images=1,
+                aspect_ratio=aspect_ratio,
+                safety_filter_level="BLOCK_MEDIUM_AND_ABOVE",
+                person_generation="DONT_ALLOW",
+            ),
+        )
+
+        if not response.generated_images:
+            return "[Image generation failed: No images returned by the API.]"
+
+        image_bytes = response.generated_images[0].image.image_bytes
+        timestamp = int(time.time())
+        safe_name = re.sub(r"[^\w\-]", "_", prompt[:40]).strip("_")
+        img_path = IMAGES_DIR / f"{timestamp}_{safe_name}.png"
+        img_path.write_bytes(image_bytes)
+        return f"IMAGE_SAVED:{img_path}"
+
+    except Exception as exc:
+        return f"[Image generation failed: {exc}]"

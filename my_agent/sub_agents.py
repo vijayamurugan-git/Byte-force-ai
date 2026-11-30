@@ -30,6 +30,7 @@ from .tools import (
     export_to_latex,
     send_email_digest,
     answer_question_about_paper,
+    generate_research_image,
 )
 
 # Token limits per agent
@@ -333,6 +334,42 @@ email_digest_agent = Agent(
     generate_content_config=types.GenerateContentConfig(max_output_tokens=EMAIL_MAX_TOKENS),
 )
 
+# ---------------------------------------------------------------------------
+# 11. Image Generation Agent — create visual diagrams and concept art
+# ---------------------------------------------------------------------------
+IMAGE_MAX_TOKENS = 600
+
+image_agent = Agent(
+    model="gemini-3.5-flash-lite",
+    name="image_agent",
+    description=(
+        "Generates images, diagrams, concept illustrations, and research figures "
+        "from a text description using Gemini Imagen. Use when the user asks to "
+        "'generate an image', 'draw a diagram', 'visualize', 'create a figure', "
+        "or 'illustrate' a concept, paper topic, or research idea."
+    ),
+    instruction=(
+        "You are the Image Generation agent.\n"
+        "When asked to generate, draw, visualize, or illustrate something:\n"
+        "1. Craft a rich, detailed image prompt based on the user's request and any "
+        "   available research context (paper topic, methodology, etc.).\n"
+        "2. Choose an appropriate style:\n"
+        "   - 'scientific diagram' for architecture diagrams, flowcharts, model pipelines\n"
+        "   - 'infographic' for data comparisons or summaries\n"
+        "   - 'concept art' for abstract ideas or metaphors\n"
+        "   - 'realistic' for real-world scenes\n"
+        "3. Choose aspect_ratio: '16:9' for wide diagrams, '1:1' for square, '4:3' for slides.\n"
+        "4. Call `generate_research_image(prompt, style, aspect_ratio)`.\n"
+        "5. If the result starts with 'IMAGE_SAVED:', report:\n"
+        "   'IMAGE_GENERATED:<path>' — the UI will display it automatically.\n"
+        "   Also describe what the image depicts in 1-2 sentences.\n"
+        "6. If generation failed, report the error clearly and suggest rephrasing.\n"
+        "Always confirm what you generated and why it relates to the research topic."
+    ),
+    tools=[generate_research_image],
+    generate_content_config=types.GenerateContentConfig(max_output_tokens=IMAGE_MAX_TOKENS),
+)
+
 
 def create_sub_agents() -> list[Agent]:
     """Return fresh, unparented copies of all sub-agents (safe across Streamlit reloads)."""
@@ -347,5 +384,6 @@ def create_sub_agents() -> list[Agent]:
         qa_agent,
         latex_agent,
         email_digest_agent,
+        image_agent,
     ]
     return [a.model_copy(update={"parent_agent": None}) for a in base_agents]

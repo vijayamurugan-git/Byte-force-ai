@@ -485,6 +485,7 @@ AGENT_LABELS = {
     "qa_agent":               ("💬 Q&A",            "#EC407A"),
     "latex_agent":            ("📄 LaTeX Export",   "#8D6E63"),
     "email_digest_agent":     ("📧 Email Digest",   "#42A5F5"),
+    "image_agent":            ("🎨 Image Gen",      "#F59E0B"),
 }
 
 PIPELINE_ORDER = [
@@ -498,6 +499,7 @@ PIPELINE_ORDER = [
     "qa_agent",
     "latex_agent",
     "email_digest_agent",
+    "image_agent",
 ]
 
 
@@ -586,6 +588,8 @@ async def _stream(
                     placeholder.markdown(accumulated + "▌")
 
     # Clear streaming cursor and show final result
+    # Normalise IMAGE_SAVED: → IMAGE_GENERATED: so the UI renderer picks it up
+    accumulated = accumulated.replace("IMAGE_SAVED:", "IMAGE_GENERATED:")
     placeholder.markdown(accumulated or "Done! Check your saved notes in the sidebar.")
     pipeline_status.empty()
     return accumulated
@@ -964,6 +968,8 @@ st.markdown(
             <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#60A5FA;"></span>📚 Citation</span>
             <span class="pipe-arrow">→</span>
             <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#C084FC;"></span>🧵 Summarizer</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-pill"><span class="pipe-dot" style="--dot-color:#F59E0B;"></span>🎨 Image Gen</span>
         </div>
     </div>
     """,
@@ -999,10 +1005,25 @@ if not st.session_state.messages:
                 selected_quick_prompt = "Find 2 recent papers on Retrieval-Augmented Generation (RAG) and write a literature review"
 
 # ── Chat history ──────────────────────────────────────────────────────────────
+def _render_message(content: str):
+    """Render a message, displaying inline any IMAGE_GENERATED:<path> tokens."""
+    import re as _re
+    # Split on IMAGE_GENERATED tokens so we can display text + images interleaved
+    parts = _re.split(r"(IMAGE_GENERATED:[^\s\n]+)", content)
+    for part in parts:
+        if part.startswith("IMAGE_GENERATED:"):
+            img_path = part[len("IMAGE_GENERATED:"):].strip()
+            try:
+                st.image(img_path, caption="🎨 AI-Generated Research Image", use_container_width=True)
+            except Exception:
+                st.markdown(f"_(Generated image not found: `{img_path}`)_")
+        elif part.strip():
+            st.markdown(part)
+
 for msg in st.session_state.messages:
     avatar = "🧑‍🔬" if msg["role"] == "user" else "🤖"
     with st.chat_message(msg["role"], avatar=avatar):
-        st.markdown(msg["content"])
+        _render_message(msg["content"])
 
 # ── Chat input (Claude-style inline PDF attachment) ───────────────────────────
 chat_submission = st.chat_input(
@@ -1089,7 +1110,7 @@ if prompt:
         if cache_key in cache:
             # Serve from session cache
             reply = cache[cache_key]
-            st.markdown(reply)
+            _render_message(reply)
             st.caption("⚡ Served from session cache (0 API calls)")
         else:
             # Rate-limit cooldown
