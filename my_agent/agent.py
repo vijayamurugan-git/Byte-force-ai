@@ -16,6 +16,7 @@ from google.adk.agents import Agent
 from google.genai import types
 
 from .sub_agents import (
+    create_sub_agents,
     fetcher_agent,
     analyzer_agent,
     critic_agent,
@@ -34,15 +35,14 @@ ORCHESTRATOR_MAX_TOKENS = 1500
 # ---------------------------------------------------------------------------
 # Root Orchestrator Agent
 # ---------------------------------------------------------------------------
-root_agent = Agent(
-    model="gemini-3.5-flash-lite",
-    name="research_orchestrator",
-    description=(
-        "An academic research orchestrator that coordinates five specialized "
-        "sub-agents to fetch papers from arXiv, analyze them, critique them, "
-        "manage citations, and produce a cross-paper executive summary."
-    ),
-    instruction=(
+_ORCHESTRATOR_DESCRIPTION = (
+    "An academic research orchestrator that coordinates specialized "
+    "sub-agents to fetch papers from arXiv, search the web, analyze them, critique them, "
+    "check reproducibility, answer Q&A, export LaTeX, send email digests, "
+    "manage citations, and produce a cross-paper executive summary."
+)
+
+_ORCHESTRATOR_INSTRUCTION = (
         "You are the Research Orchestrator — a smart academic assistant. "
         "You can answer general knowledge questions directly AND coordinate "
         "a specialist research pipeline for arXiv paper discovery.\n\n"
@@ -118,20 +118,21 @@ root_agent = Agent(
         "'show deadlines', or similar file queries, delegate directly to `citation_agent`.\n\n"
 
         "Always be clear about what you are doing and which agent is currently active."
-    ),
-    sub_agents=[
-        fetcher_agent,
-        analyzer_agent,
-        critic_agent,
-        citation_agent,
-        summarizer_agent,
-        web_search_agent,
-        reproducibility_agent,
-        qa_agent,
-        latex_agent,
-        email_digest_agent,
-    ],
-    generate_content_config=types.GenerateContentConfig(
-        max_output_tokens=ORCHESTRATOR_MAX_TOKENS
-    ),
 )
+
+
+def create_root_agent() -> Agent:
+    """Create a fresh Orchestrator instance with unparented sub-agents."""
+    return Agent(
+        model="gemini-3.5-flash-lite",
+        name="research_orchestrator",
+        description=_ORCHESTRATOR_DESCRIPTION,
+        instruction=_ORCHESTRATOR_INSTRUCTION,
+        sub_agents=create_sub_agents(),
+        generate_content_config=types.GenerateContentConfig(
+            max_output_tokens=ORCHESTRATOR_MAX_TOKENS
+        ),
+    )
+
+
+root_agent = create_root_agent()

@@ -332,3 +332,20 @@ email_digest_agent = Agent(
     tools=[send_email_digest],
     generate_content_config=types.GenerateContentConfig(max_output_tokens=EMAIL_MAX_TOKENS),
 )
+
+
+def create_sub_agents() -> list[Agent]:
+    """Return fresh, unparented copies of all sub-agents (safe across Streamlit reloads)."""
+    base_agents = [
+        fetcher_agent,
+        analyzer_agent,
+        critic_agent,
+        citation_agent,
+        summarizer_agent,
+        web_search_agent,
+        reproducibility_agent,
+        qa_agent,
+        latex_agent,
+        email_digest_agent,
+    ]
+    return [a.model_copy(update={"parent_agent": None}) for a in base_agents]

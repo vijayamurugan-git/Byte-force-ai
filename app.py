@@ -285,8 +285,8 @@ PIPELINE_ORDER = [
 # ── Runner cache (one per model) ──────────────────────────────────────────────
 def _get_root_agent():
     try:
-        from my_agent.agent import root_agent
-        return root_agent
+        from my_agent.agent import create_root_agent
+        return create_root_agent()
     except Exception as exc:
         details = exc.errors() if hasattr(exc, "errors") else str(exc)
         raise RuntimeError(f"Failed to initialize research agent: {details}") from exc
@@ -297,7 +297,7 @@ def get_runner(model_name: str) -> Runner:
     provider = st.session_state.get("_active_provider", "gemini")
     cache_key = f"{provider}:{model_name}"
     if cache_key not in runners:
-        agent_copy = copy.deepcopy(_get_root_agent())
+        agent_copy = _get_root_agent()
         if provider == "openrouter":
             from google.adk.models.lite_llm import LiteLlm
 
