@@ -374,15 +374,12 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
 with st.sidebar:
     # ── Signed-in user & Logout
     _auth_user = st.session_state.get("auth_user", {})
-    _u_col, _out_col = st.columns([3, 1.4])
-    with _u_col:
-        st.markdown(f"**👤 {_auth_user.get('username', 'User')}**")
-        if _auth_user.get("email"):
-            st.caption(_auth_user["email"])
-    with _out_col:
-        if st.button("Logout", key="logout_btn", use_container_width=True):
-            logout_user()
-            st.rerun()
+    st.markdown(f"**👤 {_auth_user.get('username', 'User')}**")
+    if _auth_user.get("email"):
+        st.caption(_auth_user["email"])
+    if st.button("🚪 Logout", key="logout_btn", use_container_width=True):
+        logout_user()
+        st.rerun()
 
     st.divider()
     # ── New Chat
@@ -645,7 +642,15 @@ if prompt:
             except Exception as e:
                 err_text = str(e)
                 pipeline_status.empty()
-                if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+                if "401" in err_text or "UNAUTHENTICATED" in err_text or "ACCOUNT_STATE_INVALID" in err_text or "API_KEY_INVALID" in err_text:
+                    reply = (
+                        "🔑 **Invalid or Disabled Gemini API Key (401):** The API key's bound "
+                        "Google Cloud service account is deleted or disabled. "
+                        "Create a new key in Google AI Studio and update `GEMINI_API_KEY` in "
+                        "Streamlit Cloud → **Manage app → Settings → Secrets**, or paste it in "
+                        "the sidebar → **⚙️ Settings**."
+                    )
+                elif "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
                     reply = (
                         "⚠️ **Rate limit reached (429):** All fallback models are currently "
                         "rate-limited. Please wait a minute or enter your own Gemini API key "
