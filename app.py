@@ -765,7 +765,7 @@ def _extract_uploaded_pdf_text(uploaded_file) -> str:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    # ── Signed-in user & minimal Logout + Primary New Chat CTA
+
     _auth_user = st.session_state.get("auth_user", {})
     col_u1, col_u2 = st.columns([3, 1.4])
     with col_u1:
