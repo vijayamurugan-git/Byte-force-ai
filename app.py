@@ -52,8 +52,10 @@ try:
         "CLOUDFLARE_API_TOKEN",
         "CLOUDFLARE_IMAGE_MODEL",
     ):
-        if _secret_var in st.secrets and not os.environ.get(_secret_var):
-            os.environ[_secret_var] = str(st.secrets[_secret_var])
+        if _secret_var in st.secrets:
+            _val = str(st.secrets[_secret_var]).strip().strip('"').strip("'")
+            if _val:
+                os.environ[_secret_var] = _val
 except Exception:
     pass
 
