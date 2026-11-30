@@ -39,8 +39,8 @@ from google.genai import types
 load_dotenv(Path(__file__).parent / "my_agent" / ".env")
 load_dotenv()
 try:
-    if "GEMINI_API_KEY" in st.secrets:
-        os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
+    if not st.session_state.get("_custom_api_key") and "GEMINI_API_KEY" in st.secrets:
+        os.environ["GEMINI_API_KEY"] = str(st.secrets["GEMINI_API_KEY"]).strip()
 except Exception:
     pass  # Running locally — API key loaded from .env above
 
@@ -487,10 +487,11 @@ with st.sidebar:
             help="Optional: use your own Google AI Studio key.",
         )
         if user_api_key:
-            if st.session_state.get("_custom_api_key") != user_api_key:
-                st.session_state["_custom_api_key"] = user_api_key
-                os.environ["GOOGLE_API_KEY"]  = user_api_key
-                os.environ["GEMINI_API_KEY"]  = user_api_key
+            cleaned_key = user_api_key.strip()
+            os.environ["GOOGLE_API_KEY"] = cleaned_key
+            os.environ["GEMINI_API_KEY"] = cleaned_key
+            if st.session_state.get("_custom_api_key") != cleaned_key:
+                st.session_state["_custom_api_key"] = cleaned_key
                 st.session_state.pop("runners", None)
             st.caption("✅ Custom key active")
 
