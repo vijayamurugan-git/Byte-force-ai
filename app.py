@@ -45,7 +45,6 @@ except Exception:
     pass  # Running locally — API key loaded from .env above
 
 from auth import init_db, logout_user, render_login_portal
-from my_agent.agent import root_agent
 from my_agent.tools import (
     NOTES_DIR,
     BIB_FILE,
@@ -176,10 +175,19 @@ PIPELINE_ORDER = [
 
 
 # ── Runner cache (one per model) ──────────────────────────────────────────────
+def _get_root_agent():
+    try:
+        from my_agent.agent import root_agent
+        return root_agent
+    except Exception as exc:
+        details = exc.errors() if hasattr(exc, "errors") else str(exc)
+        raise RuntimeError(f"Failed to initialize research agent: {details}") from exc
+
+
 def get_runner(model_name: str) -> Runner:
     runners = st.session_state.setdefault("runners", {})
     if model_name not in runners:
-        agent_copy = copy.deepcopy(root_agent)
+        agent_copy = copy.deepcopy(_get_root_agent())
         agent_copy.model = model_name
         runners[model_name] = Runner(
             agent=agent_copy,
