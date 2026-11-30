@@ -687,6 +687,19 @@ def generate_research_image(
     style: str = "scientific diagram",
     aspect_ratio: str = "1:1",
 ) -> str:
+    """Placeholder for image generation.
+
+    In the current environment the Gemini Imagen model is unavailable (Enterprise
+    mode required). To keep the UI functional we return a clear token that the
+    app can display as a warning.
+    """
+    # Immediately inform the user that image generation cannot be performed.
+    return "IMAGE_UNAVAILABLE: Image generation requires Gemini Enterprise mode, which is not enabled in this environment."
+
+    prompt: str,
+    style: str = "scientific diagram",
+    aspect_ratio: str = "1:1",
+) -> str:
     """Generates an image from a text prompt using Gemini Imagen and saves it locally.
 
     Use this to create visual diagrams, concept illustrations, or research
